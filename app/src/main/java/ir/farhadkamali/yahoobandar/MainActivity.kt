@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -97,6 +98,8 @@ private fun YahooBandarApp() {
             var code by remember { mutableStateOf("") }
             var error by remember { mutableStateOf("") }
             var isRegistering by remember { mutableStateOf(false) }
+            var isVerifying by remember { mutableStateOf(false) }
+            var emailVerified by remember { mutableStateOf(false) }
             val scope = rememberCoroutineScope()
 
             when (screen) {
@@ -141,11 +144,42 @@ private fun YahooBandarApp() {
                     }
                 )
                 "verify" -> VerifyScreen(
-                    english, { english = !english }, email, code,
-                    { code = it.filter(Char::isDigit).take(6) },
-                    { screen = "register" },
-                    { error = if (english) "Email delivery and code verification are not connected to the server yet." else "ارسال ایمیل و بررسی کد هنوز به سرور متصل نشده است." },
-                    error
+                    english = english,
+                    onLanguage = { english = !english },
+                    email = email,
+                    code = code,
+                    onCodeChange = { code = it.filter(Char::isDigit).take(6) },
+                    onBack = { screen = "register"; error = ""; code = ""; emailVerified = false },
+                    onVerify = {
+                        if (code.length != 6) {
+                            error = if (english) "Enter the 6-digit code" else "کد تأیید باید ۶ رقم باشد"
+                        } else if (!isVerifying && !emailVerified) {
+                            scope.launch {
+                                isVerifying = true
+                                error = ""
+                                try {
+                                    val result = ApiClient.verifyEmail(email.trim(), code)
+                                    if (result.success) {
+                                        emailVerified = true
+                                        error = result.message.ifBlank {
+                                            if (english) "Email verified successfully." else "ایمیل با موفقیت تأیید شد."
+                                        }
+                                    } else {
+                                        error = result.message.ifBlank {
+                                            if (english) "Verification failed. Check the code and try again." else "تأیید ناموفق بود؛ کد را بررسی و دوباره تلاش کن."
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    error = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
+                                } finally {
+                                    isVerifying = false
+                                }
+                            }
+                        }
+                    },
+                    isLoading = isVerifying,
+                    isVerified = emailVerified,
+                    message = error
                 )
                 else -> HomeScreen(english, { english = !english }) {
                     screen = "register"; password = ""; confirmPassword = ""; code = ""; error = ""
@@ -203,29 +237,57 @@ private fun FormField(label: String, value: String, onValueChange: (String) -> U
 
 @Composable
 private fun VerifyScreen(
-    english: Boolean, onLanguage: () -> Unit, email: String, code: String,
-    onCodeChange: (String) -> Unit, onBack: () -> Unit, onPreview: () -> Unit, message: String
+    english: Boolean,
+    onLanguage: () -> Unit,
+    email: String,
+    code: String,
+    onCodeChange: (String) -> Unit,
+    onBack: () -> Unit,
+    onVerify: () -> Unit,
+    isLoading: Boolean,
+    isVerified: Boolean,
+    message: String
 ) {
     Column(Modifier.fillMaxSize().background(Page).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         LanguageButton(english, onLanguage)
-        Text(if (english) "Verify your email" else "تأیید ایمیل", color = DeepPurple, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text(if (english) "A verification code will be sent to:" else "کد تأیید به این ایمیل ارسال می‌شود:",
+        Text(if (english) "Verify your email" else "تأیید ایمیل",
+            color = DeepPurple, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text(if (english) "Enter the 6-digit code sent to:" else "کد ۶ رقمی ارسال‌شده به این ایمیل را وارد کن:",
             color = Color.Gray, modifier = Modifier.padding(top = 14.dp))
         Text(email, color = Purple, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(value = code, onValueChange = onCodeChange,
+        OutlinedTextField(
+            value = code,
+            onValueChange = onCodeChange,
             label = { Text(if (english) "6-digit code" else "کد ۶ رقمی") },
-            modifier = Modifier.fillMaxWidth().padding(top = 22.dp), singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = RoundedCornerShape(13.dp))
-        Text(if (english) "Preview only: connect the hosting API and SMTP to send and verify codes."
-            else "این صفحه فعلاً نمایشی است؛ برای ارسال و اعتبارسنجی کد باید API و SMTP هاست متصل شوند.",
-            color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp))
-        if (message.isNotBlank()) Text(message, color = Color(0xFFB3261E), modifier = Modifier.padding(top = 8.dp))
-        Button(onClick = onPreview, modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
-            Text(if (english) "Verify (not active yet)" else "تأیید (فعلاً غیرفعال)")
+            modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
+            singleLine = true,
+            enabled = !isLoading && !isVerified,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = RoundedCornerShape(13.dp)
+        )
+        if (message.isNotBlank()) {
+            Text(message,
+                color = if (isVerified) Color(0xFF16803C) else Color(0xFFB3261E),
+                modifier = Modifier.padding(top = 12.dp))
         }
-        TextButton(onClick = onBack) { Text(if (english) "Back to registration" else "بازگشت به ثبت‌نام") }
+        Button(
+            onClick = onVerify,
+            enabled = !isLoading && !isVerified,
+            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Purple)
+        ) {
+            Text(
+                when {
+                    isLoading -> if (english) "Verifying..." else "در حال بررسی..."
+                    isVerified -> if (english) "Verified" else "ایمیل تأیید شد"
+                    else -> if (english) "Verify email" else "تأیید ایمیل"
+                }
+            )
+        }
+        TextButton(onClick = onBack) {
+            Text(if (english) "Back to registration" else "بازگشت به ثبت‌نام")
+        }
     }
 }
 
