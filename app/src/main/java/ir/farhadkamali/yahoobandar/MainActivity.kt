@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -599,6 +600,35 @@ private data class ChatMessage(
     val time: String
 )
 
+
+@Composable
+private fun MediaUploadButton(
+    english: Boolean,
+    token: String,
+    conversationId: Long,
+    onUploaded: () -> Unit,
+    onError: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var uploading by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && !uploading) {
+            scope.launch {
+                uploading = true
+                try {
+                    val result = ApiClient.uploadMedia(context, uri, conversationId, token, uri.lastPathSegment ?: "attachment")
+                    if (result.success) onUploaded() else onError(result.message)
+                } catch (e: Exception) {
+                    onError(e.message ?: if (english) "Upload failed" else "بارگذاری ناموفق بود")
+                } finally { uploading = false }
+            }
+        }
+    }
+    TextButton(onClick = { picker.launch("*/*") }, enabled = !uploading) {
+        Text(if (uploading) "…" else if (english) "Attach" else "پیوست", color = Purple)
+    }
+}
 @Composable
 private fun ChatScreen(
     english: Boolean,
@@ -684,6 +714,7 @@ private fun ChatScreen(
         bottomBar = {
             Surface(color = Color.White, shadowElevation = 5.dp) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MediaUploadButton(english, token, chat.conversationId, onUploaded = { loadMessages() }, onError = { error = it })
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
@@ -1190,6 +1221,7 @@ private fun GroupChatScreen(english: Boolean, token: String, group: GroupEntry, 
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
+            MediaUploadButton(english, token, group.id, onUploaded = { refresh() }, onError = { error = it })
             OutlinedTextField(draft, { draft = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text(if (english) "Message" else "پیام شما") })
             androidx.compose.material3.IconButton(onClick = {
                 val body = draft.trim()
