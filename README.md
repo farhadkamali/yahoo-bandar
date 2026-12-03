@@ -4,9 +4,11 @@ Native Android chat application project.
 
 ## Current preview
 
-The Android app now includes:
-- Persian RTL registration form: username, email, password, password confirmation
-- A separate six-digit email verification screen (UI preview only)
+The app preview supports Persian and English with an in-app language toggle. The selected language changes visible labels and messages and switches layout direction between RTL (Persian) and LTR (English).
+
+Current screens and UI:
+- Registration form: username, email, password, password confirmation
+- Separate six-digit email verification screen (UI preview only)
 - Main messenger preview with conversations, friends, and rooms tabs
 - Android notification channel and notification permission request entry point
 
