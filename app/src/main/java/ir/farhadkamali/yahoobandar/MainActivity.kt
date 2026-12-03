@@ -74,11 +74,8 @@ class MainActivity : ComponentActivity() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                "messages",
-                "پیام‌های Yahoo bandar",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply { description = "اعلان پیام‌های جدید و گفتگوها" }
+            val channel = NotificationChannel("messages", "Yahoo bandar messages", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "New message notifications" }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
@@ -86,56 +83,59 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun YahooBandarApp() {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    var english by remember { mutableStateOf(false) }
+    CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
         MaterialTheme {
             var screen by remember { mutableStateOf("register") }
             var username by remember { mutableStateOf("") }
             var email by remember { mutableStateOf("") }
             var password by remember { mutableStateOf("") }
             var confirmPassword by remember { mutableStateOf("") }
-            var verificationCode by remember { mutableStateOf("") }
+            var code by remember { mutableStateOf("") }
             var error by remember { mutableStateOf("") }
 
             when (screen) {
                 "register" -> RegisterScreen(
-                    username, { username = it },
-                    email, { email = it },
-                    password, { password = it },
-                    confirmPassword, { confirmPassword = it },
+                    english, { english = !english },
+                    username, { username = it }, email, { email = it },
+                    password, { password = it }, confirmPassword, { confirmPassword = it },
                     error,
                     onContinue = {
                         error = when {
-                            username.trim().isEmpty() -> "نام کاربری را وارد کن"
-                            !android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() -> "ایمیل معتبر وارد کن"
-                            password.length < 8 -> "رمز عبور باید حداقل ۸ کاراکتر باشد"
-                            password != confirmPassword -> "تکرار رمز عبور مطابقت ندارد"
+                            username.trim().isEmpty() -> if (english) "Enter a username" else "نام کاربری را وارد کن"
+                            !android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() -> if (english) "Enter a valid email" else "ایمیل معتبر وارد کن"
+                            password.length < 8 -> if (english) "Password must be at least 8 characters" else "رمز عبور باید حداقل ۸ کاراکتر باشد"
+                            password != confirmPassword -> if (english) "Passwords do not match" else "تکرار رمز عبور مطابقت ندارد"
                             else -> ""
                         }
-                        if (error.isEmpty()) screen = "verify"
+                        if (error.isEmpty()) { error = ""; screen = "verify" }
                     }
                 )
                 "verify" -> VerifyScreen(
-                    email = email,
-                    code = verificationCode,
-                    onCodeChange = { verificationCode = it.filter(Char::isDigit).take(6) },
-                    onBack = { screen = "register" },
-                    onPreview = { error = "ارسال ایمیل و بررسی کد هنوز به سرور متصل نشده است." },
-                    message = error
+                    english, { english = !english }, email, code,
+                    { code = it.filter(Char::isDigit).take(6) },
+                    { screen = "register" },
+                    { error = if (english) "Email delivery and code verification are not connected to the server yet." else "ارسال ایمیل و بررسی کد هنوز به سرور متصل نشده است." },
+                    error
                 )
-                else -> HomeScreen(onLogout = {
-                    screen = "register"
-                    password = ""
-                    confirmPassword = ""
-                    verificationCode = ""
-                    error = ""
-                })
+                else -> HomeScreen(english, { english = !english }) {
+                    screen = "register"; password = ""; confirmPassword = ""; code = ""; error = ""
+                }
             }
         }
     }
 }
 
 @Composable
+private fun LanguageButton(english: Boolean, onToggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = onToggle) { Text(if (english) "فارسی" else "English", color = Purple, fontWeight = FontWeight.Bold) }
+    }
+}
+
+@Composable
 private fun RegisterScreen(
+    english: Boolean, onLanguage: () -> Unit,
     username: String, onUsername: (String) -> Unit,
     email: String, onEmail: (String) -> Unit,
     password: String, onPassword: (String) -> Unit,
@@ -147,153 +147,121 @@ private fun RegisterScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        LanguageButton(english, onLanguage)
         Text("Yahoo bandar", color = DeepPurple, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text("ساخت حساب کاربری", color = Color.Gray, modifier = Modifier.padding(top = 8.dp, bottom = 22.dp))
-        FormField("نام کاربری", username, onUsername)
-        FormField("ایمیل", email, onEmail, keyboardType = KeyboardType.Email)
-        FormField("رمز عبور", password, onPassword, secret = true)
-        FormField("تکرار رمز عبور", confirmPassword, onConfirmPassword, secret = true)
+        Text(if (english) "Create your account" else "ساخت حساب کاربری", color = Color.Gray, modifier = Modifier.padding(top = 8.dp, bottom = 22.dp))
+        FormField(if (english) "Username" else "نام کاربری", username, onUsername)
+        FormField(if (english) "Email" else "ایمیل", email, onEmail, keyboardType = KeyboardType.Email)
+        FormField(if (english) "Password" else "رمز عبور", password, onPassword, secret = true)
+        FormField(if (english) "Confirm password" else "تکرار رمز عبور", confirmPassword, onConfirmPassword, secret = true)
         if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), modifier = Modifier.padding(top = 8.dp))
-        Button(
-            onClick = onContinue,
-            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Purple),
-            shape = RoundedCornerShape(14.dp)
-        ) { Text("ادامه و دریافت کد تأیید") }
-        Text(
-            "نسخه پیش‌نمایش: ارسال واقعی ایمیل هنوز فعال نیست",
-            color = Color.Gray, fontSize = 11.sp,
-            modifier = Modifier.padding(top = 14.dp)
-        )
+        Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Purple), shape = RoundedCornerShape(14.dp)) {
+            Text(if (english) "Continue to email verification" else "ادامه و دریافت کد تأیید")
+        }
+        Text(if (english) "Preview only: email delivery is not active yet" else "نسخه پیش‌نمایش: ارسال واقعی ایمیل هنوز فعال نیست",
+            color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
     }
 }
 
 @Composable
-private fun FormField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    secret: Boolean = false
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-        singleLine = true,
+private fun FormField(label: String, value: String, onValueChange: (String) -> Unit,
+    keyboardType: KeyboardType = KeyboardType.Text, secret: Boolean = false) {
+    OutlinedTextField(value = value, onValueChange = onValueChange, label = { Text(label) },
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        shape = RoundedCornerShape(13.dp)
-    )
+        shape = RoundedCornerShape(13.dp))
 }
 
 @Composable
 private fun VerifyScreen(
-    email: String,
-    code: String,
-    onCodeChange: (String) -> Unit,
-    onBack: () -> Unit,
-    onPreview: () -> Unit,
-    message: String
+    english: Boolean, onLanguage: () -> Unit, email: String, code: String,
+    onCodeChange: (String) -> Unit, onBack: () -> Unit, onPreview: () -> Unit, message: String
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().background(Page).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text("تأیید ایمیل", color = DeepPurple, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text("کد تأیید به این ایمیل ارسال می‌شود:", color = Color.Gray, modifier = Modifier.padding(top = 14.dp))
+    Column(Modifier.fillMaxSize().background(Page).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        LanguageButton(english, onLanguage)
+        Text(if (english) "Verify your email" else "تأیید ایمیل", color = DeepPurple, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text(if (english) "A verification code will be sent to:" else "کد تأیید به این ایمیل ارسال می‌شود:",
+            color = Color.Gray, modifier = Modifier.padding(top = 14.dp))
         Text(email, color = Purple, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(
-            value = code,
-            onValueChange = onCodeChange,
-            label = { Text("کد ۶ رقمی") },
-            modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            shape = RoundedCornerShape(13.dp)
-        )
-        Text(
-            "این صفحه فعلاً نمایشی است؛ برای ارسال و اعتبارسنجی کد باید API و SMTP هاست متصل شوند.",
-            color = Color.Gray, fontSize = 12.sp,
-            modifier = Modifier.padding(top = 14.dp)
-        )
+        OutlinedTextField(value = code, onValueChange = onCodeChange,
+            label = { Text(if (english) "6-digit code" else "کد ۶ رقمی") },
+            modifier = Modifier.fillMaxWidth().padding(top = 22.dp), singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = RoundedCornerShape(13.dp))
+        Text(if (english) "Preview only: connect the hosting API and SMTP to send and verify codes."
+            else "این صفحه فعلاً نمایشی است؛ برای ارسال و اعتبارسنجی کد باید API و SMTP هاست متصل شوند.",
+            color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp))
         if (message.isNotBlank()) Text(message, color = Color(0xFFB3261E), modifier = Modifier.padding(top = 8.dp))
-        Button(
-            onClick = onPreview,
-            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Purple)
-        ) { Text("تأیید (فعلاً غیرفعال)") }
-        TextButton(onClick = onBack) { Text("بازگشت به ثبت‌نام") }
+        Button(onClick = onPreview, modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
+            Text(if (english) "Verify (not active yet)" else "تأیید (فعلاً غیرفعال)")
+        }
+        TextButton(onClick = onBack) { Text(if (english) "Back to registration" else "بازگشت به ثبت‌نام") }
     }
 }
 
 @Composable
-private fun HomeScreen(onLogout: () -> Unit) {
+private fun HomeScreen(english: Boolean, onLanguage: () -> Unit, onLogout: () -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val notificationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-    Scaffold(
-        containerColor = Page,
-        bottomBar = {
-            NavigationBar(containerColor = Color.White) {
-                NavigationBarItem(selectedTab == 0, { selectedTab = 0 }, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("گفتگوها") })
-                NavigationBarItem(selectedTab == 1, { selectedTab = 1 }, icon = { Icon(Icons.Default.People, null) }, label = { Text("دوستان") })
-                NavigationBarItem(selectedTab == 2, { selectedTab = 2 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text("اتاق‌ها") })
-            }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    Scaffold(containerColor = Page, bottomBar = {
+        NavigationBar(containerColor = Color.White) {
+            NavigationBarItem(selectedTab == 0, { selectedTab = 0 }, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text(if (english) "Chats" else "گفتگوها") })
+            NavigationBarItem(selectedTab == 1, { selectedTab = 1 }, icon = { Icon(Icons.Default.People, null) }, label = { Text(if (english) "Friends" else "دوستان") })
+            NavigationBarItem(selectedTab == 2, { selectedTab = 2 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text(if (english) "Rooms" else "اتاق‌ها") })
         }
-    ) { padding ->
+    }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Surface(color = DeepPurple, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 22.dp, vertical = 22.dp)) {
+                Column(Modifier.padding(horizontal = 22.dp, vertical = 16.dp)) {
+                    LanguageButton(english, onLanguage)
                     Text("Yahoo bandar", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("پیام‌رسان دوستان و گروه‌ها", color = Color(0xFFE2D4FF), fontSize = 14.sp)
+                    Text(if (english) "A messenger for friends and groups" else "پیام‌رسان دوستان و گروه‌ها",
+                        color = Color(0xFFE2D4FF), fontSize = 14.sp)
                 }
             }
-            if (selectedTab == 0) ConversationList()
-            else EmptyState(if (selectedTab == 1) "دوستان" else "اتاق‌های گفتگو",
-                if (selectedTab == 1) "فهرست دوستان اینجا نمایش داده می‌شود" else "اتاق‌های عمومی و خصوصی اینجا نمایش داده می‌شوند")
+            if (selectedTab == 0) ConversationList(english)
+            else EmptyState(
+                if (selectedTab == 1) { if (english) "Friends" else "دوستان" } else { if (english) "Chat rooms" else "اتاق‌های گفتگو" },
+                if (selectedTab == 1) { if (english) "Your friends will appear here" else "فهرست دوستان اینجا نمایش داده می‌شود" }
+                else { if (english) "Public and private rooms will appear here" else "اتاق‌های عمومی و خصوصی اینجا نمایش داده می‌شوند" }
+            )
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 TextButton(onClick = {
                     if (Build.VERSION.SDK_INT >= 33 &&
                         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    ) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }) {
                     Icon(Icons.Default.Notifications, contentDescription = null, tint = Purple)
-                    Text(" فعال‌سازی اجازه اعلان‌ها")
+                    Text(if (english) " Enable notifications" else " فعال‌سازی اجازه اعلان‌ها")
                 }
-                TextButton(onClick = onLogout) { Text("خروج از پیش‌نمایش") }
+                TextButton(onClick = onLogout) { Text(if (english) "Sign out of preview" else "خروج از پیش‌نمایش") }
             }
         }
     }
 }
 
 @Composable
-private fun ConversationList() {
-    val conversations = listOf(
+private fun ConversationList(english: Boolean) {
+    val conversations = if (english) listOf(
+        "Public chat room" to "Welcome to Yahoo bandar",
+        "Friends group" to "Your group conversations will appear here",
+        "Private messages" to "Your one-to-one messages will appear here"
+    ) else listOf(
         "اتاق گفتگوی عمومی" to "به Yahoo bandar خوش آمدید",
         "گروه دوستان" to "گفتگوهای گروهی شما اینجا قرار می‌گیرند",
         "پیام‌های خصوصی" to "پیام‌های دونفره در این بخش نمایش داده می‌شوند"
     )
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { Text("آخرین گفتگوها", color = DeepPurple, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text(if (english) "Recent conversations" else "آخرین گفتگوها", color = DeepPurple, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
         items(conversations) { (title, subtitle) ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(color = Color(0xFFF0E4FF), shape = CircleShape, modifier = Modifier.size(48.dp)) {
                         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.ChatBubble, contentDescription = null, tint = Purple)
@@ -312,11 +280,8 @@ private fun ConversationList() {
 
 @Composable
 private fun EmptyState(title: String, subtitle: String) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = DeepPurple, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text(subtitle, color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
     }
