@@ -438,6 +438,7 @@ private fun HomeScreen(
     var isLoadingChats by remember { mutableStateOf(false) }
     var chatError by remember { mutableStateOf("") }
     var selectedChat by remember { mutableStateOf<ChatPreview?>(null) }
+    var selectedRoom by remember { mutableStateOf<RoomEntry?>(null) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -489,6 +490,10 @@ private fun HomeScreen(
 
     if (selectedChat != null) {
         ChatScreen(english, token, selectedChat!!, onBack = { selectedChat = null; loadChats() })
+        return
+    }
+    if (selectedRoom != null) {
+        RoomChatScreen(english, token, selectedRoom!!, onBack = { selectedRoom = null })
         return
     }
 
@@ -559,7 +564,7 @@ private fun HomeScreen(
             } else if (selectedTab == 1) {
                 FriendsScreen(english = english, token = token)
             } else {
-                RoomsScreen(english = english, token = token)
+                RoomsScreen(english = english, token = token, onOpenRoom = { selectedRoom = it })
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 TextButton(onClick = {
@@ -956,7 +961,7 @@ private data class RoomEntry(
 )
 
 @Composable
-private fun RoomsScreen(english: Boolean, token: String) {
+private fun RoomsScreen(english: Boolean, token: String, onOpenRoom: (RoomEntry) -> Unit) {
     var searchText by remember { mutableStateOf("") }
     var rooms by remember { mutableStateOf<List<RoomEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
@@ -1137,8 +1142,9 @@ private fun RoomsScreen(english: Boolean, token: String) {
                                     color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f)
                                 )
                                 if (joinedIds.contains(room.id)) {
-                                    Text(if (english) "Joined" else "عضو هستی",
-                                        color = Color(0xFF16803C), fontWeight = FontWeight.SemiBold)
+                                    TextButton(onClick = { onOpenRoom(room) }) {
+                                        Text(if (english) "Open room" else "ورود به اتاق")
+                                    }
                                 } else if (room.isPublic) {
                                     TextButton(onClick = {
                                         scope.launch {
@@ -1151,6 +1157,7 @@ private fun RoomsScreen(english: Boolean, token: String) {
                                                 if (result.success) {
                                                     joinedIds = joinedIds + room.id
                                                     message = result.message.ifBlank { if (english) "Joined the room" else "عضویت انجام شد" }
+                                                    onOpenRoom(room)
                                                 } else {
                                                     error = result.message.ifBlank { if (english) "Could not join room" else "عضویت ناموفق بود" }
                                                 }
@@ -1172,6 +1179,86 @@ private fun RoomsScreen(english: Boolean, token: String) {
     }
 }
 
+
+private data class RoomMessage(val id: Long, val sender: String, val body: String, val time: String, val mine: Boolean)
+
+@Composable
+private fun RoomChatScreen(english: Boolean, token: String, room: RoomEntry, onBack: () -> Unit) {
+    var messages by remember(room.id) { mutableStateOf<List<RoomMessage>>(emptyList()) }
+    var members by remember(room.id) { mutableStateOf<List<String>>(emptyList()) }
+    var draft by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    fun refresh() {
+        if (loading) return
+        scope.launch {
+            loading = true
+            error = ""
+            try {
+                val msgResult = ApiClient.get("room_messages.php?room_id=${room.id}", token)
+                if (msgResult.success) {
+                    val arr = msgResult.body.optJSONArray("messages") ?: msgResult.body.optJSONArray("data")
+                    val parsed = mutableListOf<RoomMessage>()
+                    if (arr != null) for (i in 0 until arr.length()) {
+                        val m = arr.optJSONObject(i) ?: continue
+                        parsed.add(RoomMessage(m.optLong("id"), m.optString("username", m.optString("sender_username", "")), m.optString("body", ""), m.optString("created_at", ""), m.optBoolean("is_mine", false)))
+                    }
+                    messages = parsed
+                } else error = msgResult.message.ifBlank { if (english) "Could not load messages" else "دریافت پیام‌ها ناموفق بود" }
+                val memberResult = ApiClient.get("room_members.php?room_id=${room.id}", token)
+                if (memberResult.success) {
+                    val arr = memberResult.body.optJSONArray("members") ?: memberResult.body.optJSONArray("data")
+                    val names = mutableListOf<String>()
+                    if (arr != null) for (i in 0 until arr.length()) {
+                        val m = arr.optJSONObject(i) ?: continue
+                        names.add(m.optString("username", m.optString("name", "")))
+                    }
+                    members = names.filter { it.isNotBlank() }
+                }
+            } catch (e: Exception) { error = e.message ?: if (english) "Connection error" else "خطا در اتصال" }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(room.id) { refresh() }
+    Column(Modifier.fillMaxSize().background(Page).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text(if (english) "Back" else "بازگشت") }
+            Text(room.title, color = DeepPurple, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }, enabled = !loading) { Text(if (english) "Refresh" else "تازه‌سازی") }
+        }
+        if (members.isNotEmpty()) Text((if (english) "Members: " else "اعضا: ") + members.joinToString(", "), color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+        if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), modifier = Modifier.padding(6.dp))
+        if (loading && messages.isEmpty()) CircularProgressIndicator(color = Purple, modifier = Modifier.align(Alignment.CenterHorizontally).padding(12.dp))
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), reverseLayout = false) {
+            items(messages, key = { it.id }) { msg ->
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (msg.mine) Alignment.End else Alignment.Start) {
+                    Text(msg.sender, color = Purple, fontSize = 11.sp)
+                    Surface(color = if (msg.mine) Color(0xFFE9D9FF) else Color.White, shape = RoundedCornerShape(14.dp)) {
+                        Text(msg.body, color = DeepPurple, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+                    }
+                    if (msg.time.isNotBlank()) Text(msg.time, color = Color.Gray, fontSize = 9.sp)
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text(if (english) "Message" else "پیام شما") })
+            androidx.compose.material3.IconButton(onClick = {
+                val text = draft.trim()
+                if (text.isNotEmpty() && !sending) scope.launch {
+                    sending = true
+                    try {
+                        val result = ApiClient.post("send_message.php", org.json.JSONObject().put("conversation_id", room.id).put("body", text), token)
+                        if (result.success) { draft = ""; refresh() } else error = result.message
+                    } catch (e: Exception) { error = e.message ?: if (english) "Send failed" else "ارسال ناموفق بود" }
+                    finally { sending = false }
+                }
+            }, enabled = draft.isNotBlank() && !sending) { Icon(Icons.Default.Send, contentDescription = if (english) "Send" else "ارسال", tint = Purple) }
+        }
+    }
+}
 
 @Composable
 private fun ConversationList(english: Boolean) {
