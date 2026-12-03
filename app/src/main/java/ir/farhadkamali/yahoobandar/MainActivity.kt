@@ -439,6 +439,7 @@ private fun HomeScreen(
     var chatError by remember { mutableStateOf("") }
     var selectedChat by remember { mutableStateOf<ChatPreview?>(null) }
     var selectedRoom by remember { mutableStateOf<RoomEntry?>(null) }
+    var selectedGroup by remember { mutableStateOf<GroupEntry?>(null) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -496,12 +497,17 @@ private fun HomeScreen(
         RoomChatScreen(english, token, selectedRoom!!, onBack = { selectedRoom = null })
         return
     }
+    if (selectedGroup != null) {
+        GroupChatScreen(english, token, selectedGroup!!, onBack = { selectedGroup = null })
+        return
+    }
 
     Scaffold(containerColor = Page, bottomBar = {
         NavigationBar(containerColor = Color.White) {
             NavigationBarItem(selectedTab == 0, { selectedTab = 0 }, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text(if (english) "Chats" else "گفتگوها") })
             NavigationBarItem(selectedTab == 1, { selectedTab = 1 }, icon = { Icon(Icons.Default.People, null) }, label = { Text(if (english) "Friends" else "دوستان") })
             NavigationBarItem(selectedTab == 2, { selectedTab = 2 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text(if (english) "Rooms" else "اتاق‌ها") })
+            NavigationBarItem(selectedTab == 3, { selectedTab = 3 }, icon = { Icon(Icons.Default.People, null) }, label = { Text(if (english) "Groups" else "گروه‌ها") })
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -563,8 +569,10 @@ private fun HomeScreen(
                 }
             } else if (selectedTab == 1) {
                 FriendsScreen(english = english, token = token)
-            } else {
+            } else if (selectedTab == 2) {
                 RoomsScreen(english = english, token = token, onOpenRoom = { selectedRoom = it })
+            } else {
+                GroupsScreen(english = english, token = token, onOpenGroup = { selectedGroup = it })
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 TextButton(onClick = {
@@ -951,6 +959,151 @@ private fun FriendsScreen(english: Boolean, token: String) {
 
 
 
+
+private data class GroupEntry(val id: Long, val title: String, val owner: String, val memberCount: Int)
+
+@Composable
+private fun GroupsScreen(english: Boolean, token: String, onOpenGroup: (GroupEntry) -> Unit) {
+    var groups by remember { mutableStateOf<List<GroupEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    var title by remember { mutableStateOf("") }
+    var memberIds by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun loadGroups() {
+        if (loading) return
+        scope.launch {
+            loading = true; error = ""
+            try {
+                val result = ApiClient.get("my_groups.php", token)
+                if (result.success) {
+                    val arr = result.body.optJSONArray("groups") ?: result.body.optJSONArray("data")
+                    val parsed = mutableListOf<GroupEntry>()
+                    if (arr != null) for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val id = item.optLong("group_id", item.optLong("conversation_id", item.optLong("id")))
+                        if (id > 0) parsed.add(GroupEntry(id, item.optString("title", if (english) "Group" else "گروه"), item.optString("owner_username", item.optString("owner", "")), item.optInt("member_count", 0)))
+                    }
+                    groups = parsed
+                } else error = result.message.ifBlank { if (english) "Could not load groups" else "دریافت گروه‌ها ناموفق بود" }
+            } catch (e: Exception) { error = e.message ?: if (english) "Connection error" else "خطا در اتصال" }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(token) { loadGroups() }
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (english) "My groups" else "گروه‌های من", color = DeepPurple, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { loadGroups() }, enabled = !loading) { Text(if (english) "Refresh" else "تازه‌سازی") }
+        }
+        Button(onClick = { creating = !creating; error = "" }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
+            Text(if (creating) { if (english) "Close" else "بستن" } else { if (english) "Create group" else "ساخت گروه" })
+        }
+        if (creating) {
+            Card(Modifier.fillMaxWidth().padding(top = 8.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(12.dp)) {
+                    OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (english) "Group name" else "نام گروه") })
+                    OutlinedTextField(memberIds, { memberIds = it }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), label = { Text(if (english) "Member user IDs (comma separated, optional)" else "شناسه عددی کاربران (با ویرگول جدا کن؛ اختیاری)") })
+                    Text(if (english) "Find user IDs in Friends > Search before adding members." else "برای پیدا کردن شناسه کاربران، از بخش دوستان و جست‌وجوی کاربران استفاده کن.", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 5.dp))
+                    Button(onClick = {
+                        if (title.trim().length < 3) error = if (english) "Group name must have at least 3 characters" else "نام گروه باید حداقل ۳ حرف باشد"
+                        else {
+                            val ids = memberIds.split(",", " ", "،").mapNotNull { it.trim().toLongOrNull() }.filter { it > 0 }.distinct()
+                            scope.launch {
+                                try {
+                                    val arr = org.json.JSONArray(); ids.forEach { arr.put(it) }
+                                    val result = ApiClient.post("create_group.php", org.json.JSONObject().put("title", title.trim()).put("member_ids", arr), token)
+                                    if (result.success) { message = result.message.ifBlank { if (english) "Group created" else "گروه ساخته شد" }; title = ""; memberIds = ""; creating = false; loadGroups() }
+                                    else error = result.message.ifBlank { if (english) "Could not create group" else "ساخت گروه ناموفق بود" }
+                                } catch (e: Exception) { error = e.message ?: if (english) "Connection error" else "خطا در اتصال" }
+                            }
+                        }
+                    }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text(if (english) "Create" else "ایجاد گروه") }
+                }
+            }
+        }
+        if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), modifier = Modifier.padding(vertical = 6.dp))
+        if (message.isNotBlank()) Text(message, color = Color(0xFF16803C), modifier = Modifier.padding(vertical = 6.dp))
+        if (loading) CircularProgressIndicator(color = Purple, modifier = Modifier.align(Alignment.CenterHorizontally).padding(10.dp))
+        if (!loading && groups.isEmpty() && error.isEmpty()) EmptyState(if (english) "No groups yet" else "هنوز گروهی نداری", if (english) "Create a group to start chatting." else "برای شروع گفتگو یک گروه بساز.")
+        else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            items(groups, key = { it.id }) { group ->
+                Card(Modifier.fillMaxWidth().clickable { onOpenGroup(group) }, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(group.title, color = DeepPurple, fontWeight = FontWeight.Bold)
+                            Text((if (english) "Members: " else "اعضا: ") + group.memberCount + if (group.owner.isNotBlank()) " · " + (if (english) "Owner: " else "سازنده: ") + group.owner else "", color = Color.Gray, fontSize = 12.sp)
+                        }
+                        Text(if (english) "Open" else "بازکردن", color = Purple)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupChatScreen(english: Boolean, token: String, group: GroupEntry, onBack: () -> Unit) {
+    var messages by remember(group.id) { mutableStateOf<List<RoomMessage>>(emptyList()) }
+    var draft by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun refresh() {
+        if (loading) return
+        scope.launch {
+            loading = true
+            try {
+                val result = ApiClient.get("group_messages.php?group_id=${group.id}", token)
+                if (result.success) {
+                    val arr = result.body.optJSONArray("messages") ?: result.body.optJSONArray("data")
+                    val parsed = mutableListOf<RoomMessage>()
+                    if (arr != null) for (i in 0 until arr.length()) {
+                        val m = arr.optJSONObject(i) ?: continue
+                        parsed.add(RoomMessage(m.optLong("id"), m.optString("username", m.optString("sender_username", "")), m.optString("body", ""), m.optString("created_at", ""), m.optBoolean("is_mine", false)))
+                    }
+                    messages = parsed; error = ""
+                } else error = result.message.ifBlank { if (english) "Could not load messages" else "دریافت پیام‌ها ناموفق بود" }
+            } catch (e: Exception) { error = e.message ?: if (english) "Connection error" else "خطا در اتصال" }
+            finally { loading = false }
+        }
+    }
+    LaunchedEffect(group.id) { refresh() }
+    Column(Modifier.fillMaxSize().background(Page).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text(if (english) "Back" else "بازگشت") }
+            Text(group.title, color = DeepPurple, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }, enabled = !loading) { Text(if (english) "Refresh" else "تازه‌سازی") }
+        }
+        if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E))
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(messages, key = { it.id }) { msg ->
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (msg.mine) Alignment.End else Alignment.Start) {
+                    Text(msg.sender, color = Purple, fontSize = 11.sp)
+                    Surface(color = if (msg.mine) Color(0xFFE9D9FF) else Color.White, shape = RoundedCornerShape(14.dp)) { Text(msg.body, color = DeepPurple, modifier = Modifier.padding(12.dp)) }
+                    if (msg.time.isNotBlank()) Text(msg.time, color = Color.Gray, fontSize = 9.sp)
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(draft, { draft = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text(if (english) "Message" else "پیام شما") })
+            androidx.compose.material3.IconButton(onClick = {
+                val body = draft.trim()
+                if (body.isNotEmpty() && !sending) scope.launch {
+                    sending = true
+                    try {
+                        val result = ApiClient.post("send_group_message.php", org.json.JSONObject().put("group_id", group.id).put("body", body), token)
+                        if (result.success) { draft = ""; refresh() } else error = result.message
+                    } catch (e: Exception) { error = e.message ?: if (english) "Send failed" else "ارسال ناموفق بود" }
+                    finally { sending = false }
+                }
+            }, enabled = draft.isNotBlank() && !sending) { Icon(Icons.Default.Send, null, tint = Purple) }
+        }
+    }
+}
 
 private data class RoomEntry(
     val id: Long,
