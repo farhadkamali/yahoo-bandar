@@ -107,7 +107,7 @@ private fun YahooBandarApp() {
 
 @Composable
 private fun ConversationList() {
-    val items = listOf(
+    val conversations = listOf(
         "اتاق گفتگوی عمومی" to "به Yahoo bandar خوش آمدید",
         "گروه دوستان" to "گفتگوهای گروهی شما اینجا قرار می‌گیرند",
         "پیام‌های خصوصی" to "پیام‌های دونفره در این بخش نمایش داده می‌شوند"
@@ -120,7 +120,7 @@ private fun ConversationList() {
             Text("آخرین گفتگوها", color = DeepPurple, fontSize = 19.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(bottom = 4.dp))
         }
-        items(items) { (title, subtitle) ->
+        items(conversations) { (title, subtitle) ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
