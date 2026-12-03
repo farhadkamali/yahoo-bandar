@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
@@ -434,6 +437,7 @@ private fun HomeScreen(
     var chats by remember { mutableStateOf<List<ChatPreview>>(emptyList()) }
     var isLoadingChats by remember { mutableStateOf(false) }
     var chatError by remember { mutableStateOf("") }
+    var selectedChat by remember { mutableStateOf<ChatPreview?>(null) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -483,6 +487,11 @@ private fun HomeScreen(
 
     LaunchedEffect(token) { loadChats() }
 
+    if (selectedChat != null) {
+        ChatScreen(english, token, selectedChat!!, onBack = { selectedChat = null; loadChats() })
+        return
+    }
+
     Scaffold(containerColor = Page, bottomBar = {
         NavigationBar(containerColor = Color.White) {
             NavigationBarItem(selectedTab == 0, { selectedTab = 0 }, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text(if (english) "Chats" else "گفتگوها") })
@@ -527,7 +536,7 @@ private fun HomeScreen(
                     LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(chats) { chat ->
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().clickable { selectedChat = chat },
                                 shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = Color.White)
                             ) {
@@ -568,6 +577,183 @@ private fun HomeScreen(
         }
     }
 }
+
+
+
+private data class ChatMessage(
+    val id: Long,
+    val senderId: Long,
+    val senderName: String,
+    val body: String,
+    val time: String
+)
+
+@Composable
+private fun ChatScreen(
+    english: Boolean,
+    token: String,
+    chat: ChatPreview,
+    onBack: () -> Unit
+) {
+    var messages by remember(chat.conversationId) { mutableStateOf<List<ChatMessage>>(emptyList()) }
+    var draft by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var currentUserId by remember { mutableStateOf(-1L) }
+    val scope = rememberCoroutineScope()
+
+    fun loadMessages() {
+        if (loading) return
+        scope.launch {
+            loading = true
+            error = ""
+            try {
+                val me = ApiClient.get("me.php", token)
+                if (me.success) {
+                    val user = me.body.optJSONObject("user") ?: me.body
+                    currentUserId = user.optLong("id", currentUserId)
+                }
+                val result = ApiClient.get("private_messages.php?conversation_id=" + chat.conversationId, token)
+                if (result.success) {
+                    val array = result.body.optJSONArray("messages") ?: result.body.optJSONArray("data")
+                    val parsed = mutableListOf<ChatMessage>()
+                    if (array != null) {
+                        for (i in 0 until array.length()) {
+                            val item = array.optJSONObject(i) ?: continue
+                            parsed.add(ChatMessage(
+                                id = item.optLong("id"),
+                                senderId = item.optLong("sender_id"),
+                                senderName = item.optString("sender_username", item.optString("username", "")),
+                                body = item.optString("body", ""),
+                                time = item.optString("created_at", "")
+                            ))
+                        }
+                    }
+                    messages = parsed
+                    val lastId = parsed.lastOrNull()?.id ?: 0L
+                    if (lastId > 0) {
+                        ApiClient.post(
+                            "mark_read.php",
+                            org.json.JSONObject().put("conversation_id", chat.conversationId).put("message_id", lastId),
+                            token
+                        )
+                    }
+                } else {
+                    error = result.message.ifBlank { if (english) "Could not load messages" else "دریافت پیام‌ها ناموفق بود" }
+                }
+            } catch (e: Exception) {
+                error = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(chat.conversationId, token) { loadMessages() }
+
+    Scaffold(
+        containerColor = Page,
+        topBar = {
+            Surface(color = DeepPurple, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = if (english) "Back" else "بازگشت", tint = Color.White)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(chat.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text(if (english) "Private conversation" else "گفتگوی خصوصی", color = Color(0xFFE2D4FF), fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { loadMessages() }, enabled = !loading) {
+                        Text(if (english) "Refresh" else "تازه‌سازی", color = Color.White)
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            Surface(color = Color.White, shadowElevation = 5.dp) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text(if (english) "Write a message..." else "پیامت را بنویس...") },
+                        maxLines = 4,
+                        shape = RoundedCornerShape(22.dp)
+                    )
+                    androidx.compose.material3.IconButton(
+                        onClick = {
+                            val text = draft.trim()
+                            if (text.isNotEmpty() && !sending) {
+                                scope.launch {
+                                    sending = true
+                                    try {
+                                        val result = ApiClient.post(
+                                            "send_private_message.php",
+                                            org.json.JSONObject().put("conversation_id", chat.conversationId).put("body", text),
+                                            token
+                                        )
+                                        if (result.success) {
+                                            draft = ""
+                                            loadMessages()
+                                        } else {
+                                            error = result.message.ifBlank { if (english) "Message could not be sent" else "ارسال پیام ناموفق بود" }
+                                        }
+                                    } catch (e: Exception) {
+                                        error = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
+                                    } finally {
+                                        sending = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = draft.isNotBlank() && !sending
+                    ) {
+                        Icon(Icons.Default.Send, contentDescription = if (english) "Send" else "ارسال", tint = Purple)
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (loading && messages.isEmpty()) {
+                CircularProgressIndicator(color = Purple, modifier = Modifier.align(Alignment.CenterHorizontally).padding(24.dp))
+            }
+            if (error.isNotBlank()) {
+                Text(error, color = Color(0xFFB3261E), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+            if (!loading && messages.isEmpty() && error.isEmpty()) {
+                EmptyState(if (english) "No messages yet" else "هنوز پیامی وجود ندارد",
+                    if (english) "Send the first message." else "اولین پیام را ارسال کن.")
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(messages, key = { it.id }) { message ->
+                        val mine = currentUserId > 0 && message.senderId == currentUserId
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                            Column(
+                                Modifier.fillMaxWidth(0.82f)
+                                    .background(if (mine) Color(0xFFEBDDFF) else Color.White, RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 13.dp, vertical = 9.dp)
+                            ) {
+                                if (!mine && message.senderName.isNotBlank()) {
+                                    Text(message.senderName, color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Text(message.body, color = DeepPurple, fontSize = 15.sp)
+                                if (message.time.isNotBlank()) {
+                                    Text(message.time, color = Color.Gray, fontSize = 10.sp, modifier = Modifier.align(Alignment.End))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 
 @Composable
