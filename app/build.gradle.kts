@@ -4,16 +4,40 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val signingPropertiesFile = rootProject.file("keystore.properties")
+val signingProperties = java.util.Properties().apply {
+    if (signingPropertiesFile.exists()) signingPropertiesFile.inputStream().use { load(it) }
+}
+
 android {
     namespace = "ir.farhadkamali.yahoobandar"
     compileSdk = 35
 
     defaultConfig {
+        // Keep applicationId unchanged for all future updates.
         applicationId = "ir.farhadkamali.yahoobandar"
         minSdk = 26
         targetSdk = 35
+        // Increase versionCode for every published update; never reuse it.
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
+    }
+
+    signingConfigs {
+        if (signingPropertiesFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(signingProperties.getProperty("storeFile"))
+                storePassword = signingProperties.getProperty("storePassword")
+                keyAlias = signingProperties.getProperty("keyAlias")
+                keyPassword = signingProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            if (signingPropertiesFile.exists()) signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     buildFeatures { compose = true }
