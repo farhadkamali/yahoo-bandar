@@ -33,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -43,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -225,12 +227,17 @@ private fun YahooBandarApp() {
                     },
                     onGoToRegister = { screen = "register"; error = "" }
                 )
-                else -> HomeScreen(english, { english = !english }) {
-                    sessionToken = null
-                    loginPassword = ""
-                    screen = "login"
-                    error = ""
-                }
+                else -> HomeScreen(
+                    english = english,
+                    onLanguage = { english = !english },
+                    token = sessionToken.orEmpty(),
+                    onLogout = {
+                        sessionToken = null
+                        loginPassword = ""
+                        screen = "login"
+                        error = ""
+                    }
+                )
             }
         }
     }
@@ -409,11 +416,73 @@ private fun LoginScreen(
     }
 }
 
+private data class ChatPreview(
+    val conversationId: Long,
+    val title: String,
+    val preview: String,
+    val time: String
+)
+
 @Composable
-private fun HomeScreen(english: Boolean, onLanguage: () -> Unit, onLogout: () -> Unit) {
+private fun HomeScreen(
+    english: Boolean,
+    onLanguage: () -> Unit,
+    token: String,
+    onLogout: () -> Unit
+) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var chats by remember { mutableStateOf<List<ChatPreview>>(emptyList()) }
+    var isLoadingChats by remember { mutableStateOf(false) }
+    var chatError by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    fun loadChats() {
+        if (isLoadingChats) return
+        scope.launch {
+            isLoadingChats = true
+            chatError = ""
+            try {
+                val result = ApiClient.get("my_chats.php", token)
+                if (result.success) {
+                    val array = result.body.optJSONArray("chats")
+                        ?: result.body.optJSONArray("conversations")
+                        ?: result.body.optJSONArray("data")
+                    val parsed = mutableListOf<ChatPreview>()
+                    if (array != null) {
+                        for (i in 0 until array.length()) {
+                            val item = array.optJSONObject(i) ?: continue
+                            parsed.add(
+                                ChatPreview(
+                                    conversationId = item.optLong("conversation_id", item.optLong("id")),
+                                    title = item.optString("other_username",
+                                        item.optString("username", item.optString("title",
+                                            if (english) "Conversation" else "گفتگو"))),
+                                    preview = item.optString("last_message",
+                                        item.optString("last_message_body",
+                                            if (english) "No messages yet" else "هنوز پیامی وجود ندارد")),
+                                    time = item.optString("last_message_time", item.optString("created_at", ""))
+                                )
+                            )
+                        }
+                    }
+                    chats = parsed
+                } else {
+                    chatError = result.message.ifBlank {
+                        if (english) "Could not load conversations" else "دریافت گفتگوها ناموفق بود"
+                    }
+                }
+            } catch (e: Exception) {
+                chatError = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
+            } finally {
+                isLoadingChats = false
+            }
+        }
+    }
+
+    LaunchedEffect(token) { loadChats() }
+
     Scaffold(containerColor = Page, bottomBar = {
         NavigationBar(containerColor = Color.White) {
             NavigationBarItem(selectedTab == 0, { selectedTab = 0 }, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text(if (english) "Chats" else "گفتگوها") })
@@ -430,12 +499,61 @@ private fun HomeScreen(english: Boolean, onLanguage: () -> Unit, onLogout: () ->
                         color = Color(0xFFE2D4FF), fontSize = 14.sp)
                 }
             }
-            if (selectedTab == 0) ConversationList(english)
-            else EmptyState(
-                if (selectedTab == 1) { if (english) "Friends" else "دوستان" } else { if (english) "Chat rooms" else "اتاق‌های گفتگو" },
-                if (selectedTab == 1) { if (english) "Your friends will appear here" else "فهرست دوستان اینجا نمایش داده می‌شود" }
-                else { if (english) "Public and private rooms will appear here" else "اتاق‌های عمومی و خصوصی اینجا نمایش داده می‌شوند" }
-            )
+            if (selectedTab == 0) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (english) "Your conversations" else "گفتگوهای شما",
+                            color = DeepPurple, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { loadChats() }, enabled = !isLoadingChats) {
+                            Text(if (english) "Refresh" else "تازه‌سازی")
+                        }
+                    }
+                    if (isLoadingChats) {
+                        CircularProgressIndicator(color = Purple, modifier = Modifier.align(Alignment.CenterHorizontally).padding(18.dp))
+                    }
+                    if (chatError.isNotBlank()) {
+                        Text(chatError, color = Color(0xFFB3261E), modifier = Modifier.padding(vertical = 8.dp))
+                    }
+                }
+                if (!isLoadingChats && chats.isEmpty() && chatError.isEmpty()) {
+                    EmptyState(
+                        if (english) "No conversations yet" else "هنوز گفتگویی ندارید",
+                        if (english) "Your private chats will appear here." else "گفتگوهای خصوصی شما اینجا نمایش داده می‌شوند."
+                    )
+                } else {
+                    LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(chats) { chat ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White)
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(color = Color(0xFFF0E4FF), shape = CircleShape, modifier = Modifier.size(46.dp)) {
+                                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Default.ChatBubble, contentDescription = null, tint = Purple)
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                        Text(chat.title, color = DeepPurple, fontWeight = FontWeight.SemiBold)
+                                        Text(chat.preview, color = Color(0xFF77717F), fontSize = 13.sp, maxLines = 1)
+                                    }
+                                    if (chat.time.isNotBlank()) Text(chat.time, color = Color.Gray, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                EmptyState(
+                    if (selectedTab == 1) { if (english) "Friends" else "دوستان" } else { if (english) "Chat rooms" else "اتاق‌های گفتگو" },
+                    if (selectedTab == 1) { if (english) "Your friends will appear here" else "فهرست دوستان اینجا نمایش داده می‌شود" }
+                    else { if (english) "Public and private rooms will appear here" else "اتاق‌های عمومی و خصوصی اینجا نمایش داده می‌شوند" }
+                )
+            }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 TextButton(onClick = {
                     if (Build.VERSION.SDK_INT >= 33 &&
@@ -445,11 +563,12 @@ private fun HomeScreen(english: Boolean, onLanguage: () -> Unit, onLogout: () ->
                     Icon(Icons.Default.Notifications, contentDescription = null, tint = Purple)
                     Text(if (english) " Enable notifications" else " فعال‌سازی اجازه اعلان‌ها")
                 }
-                TextButton(onClick = onLogout) { Text(if (english) "Sign out of preview" else "خروج از پیش‌نمایش") }
+                TextButton(onClick = onLogout) { Text(if (english) "Sign out" else "خروج از حساب") }
             }
         }
     }
 }
+
 
 @Composable
 private fun ConversationList(english: Boolean) {
