@@ -559,10 +559,7 @@ private fun HomeScreen(
             } else if (selectedTab == 1) {
                 FriendsScreen(english = english, token = token)
             } else {
-                EmptyState(
-                    if (english) "Chat rooms" else "اتاق‌های گفتگو",
-                    if (english) "Public and private rooms will appear here" else "اتاق‌های عمومی و خصوصی اینجا نمایش داده می‌شوند"
-                )
+                RoomsScreen(english = english, token = token)
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 TextButton(onClick = {
@@ -947,6 +944,233 @@ private fun FriendsScreen(english: Boolean, token: String) {
     }
 }
 
+
+
+
+private data class RoomEntry(
+    val id: Long,
+    val title: String,
+    val description: String,
+    val memberCount: Int,
+    val isPublic: Boolean
+)
+
+@Composable
+private fun RoomsScreen(english: Boolean, token: String) {
+    var searchText by remember { mutableStateOf("") }
+    var rooms by remember { mutableStateOf<List<RoomEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    var createTitle by remember { mutableStateOf("") }
+    var createDescription by remember { mutableStateOf("") }
+    var createPublic by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var joinedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val scope = rememberCoroutineScope()
+
+    fun loadRooms(query: String = searchText) {
+        if (loading) return
+        scope.launch {
+            loading = true
+            error = ""
+            try {
+                val suffix = query.trim().takeIf { it.isNotEmpty() }?.let {
+                    "?search=" + android.net.Uri.encode(it)
+                } ?: ""
+                val result = ApiClient.get("rooms.php" + suffix, token)
+                if (result.success) {
+                    val array = result.body.optJSONArray("rooms")
+                        ?: result.body.optJSONArray("data")
+                        ?: result.body.optJSONArray("conversations")
+                    val parsed = mutableListOf<RoomEntry>()
+                    if (array != null) {
+                        for (i in 0 until array.length()) {
+                            val item = array.optJSONObject(i) ?: continue
+                            val id = item.optLong("id", item.optLong("conversation_id", item.optLong("room_id")))
+                            if (id <= 0) continue
+                            parsed.add(RoomEntry(
+                                id,
+                                item.optString("title", item.optString("name", if (english) "Chat room" else "اتاق گفتگو")),
+                                item.optString("description", ""),
+                                item.optInt("member_count", item.optInt("members_count", 0)),
+                                item.optInt("is_public", 1) == 1
+                            ))
+                        }
+                    }
+                    rooms = parsed
+                } else {
+                    error = result.message.ifBlank { if (english) "Could not load rooms" else "دریافت اتاق‌ها ناموفق بود" }
+                }
+            } catch (e: Exception) {
+                error = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
+            } finally { loading = false }
+        }
+    }
+
+    LaunchedEffect(token) { loadRooms("") }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (english) "Chat rooms" else "اتاق‌های گفتگو",
+                color = DeepPurple, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+            TextButton(onClick = { loadRooms() }, enabled = !loading) {
+                Text(if (english) "Refresh" else "تازه‌سازی")
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = searchText, onValueChange = { searchText = it },
+                modifier = Modifier.weight(1f), singleLine = true,
+                label = { Text(if (english) "Search rooms" else "جست‌وجوی اتاق‌ها") },
+                shape = RoundedCornerShape(13.dp)
+            )
+            TextButton(onClick = { loadRooms() }, enabled = !loading) {
+                Text(if (english) "Search" else "جست‌وجو")
+            }
+        }
+        Button(
+            onClick = { creating = !creating; error = ""; message = "" },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Purple)
+        ) {
+            Text(if (creating) { if (english) "Close form" else "بستن فرم" }
+                else { if (english) "Create a room" else "ساخت اتاق جدید" })
+        }
+        if (creating) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                shape = RoundedCornerShape(15.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    OutlinedTextField(
+                        value = createTitle, onValueChange = { createTitle = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(if (english) "Room name" else "نام اتاق") }
+                    )
+                    OutlinedTextField(
+                        value = createDescription, onValueChange = { createDescription = it },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        label = { Text(if (english) "Description (optional)" else "توضیحات (اختیاری)") },
+                        maxLines = 2
+                    )
+                    TextButton(onClick = { createPublic = !createPublic }) {
+                        Text(if (createPublic) {
+                            if (english) "Visibility: Public (tap to make private)" else "وضعیت: عمومی (برای خصوصی‌کردن بزن)"
+                        } else {
+                            if (english) "Visibility: Private (tap to make public)" else "وضعیت: خصوصی (برای عمومی‌کردن بزن)"
+                        })
+                    }
+                    Button(
+                        onClick = {
+                            if (createTitle.trim().length < 3) {
+                                error = if (english) "Room name must have at least 3 characters" else "نام اتاق باید حداقل ۳ حرف باشد"
+                            } else {
+                                scope.launch {
+                                    try {
+                                        val result = ApiClient.post(
+                                            "create_room.php",
+                                            org.json.JSONObject()
+                                                .put("title", createTitle.trim())
+                                                .put("description", createDescription.trim())
+                                                .put("is_public", if (createPublic) 1 else 0),
+                                            token
+                                        )
+                                        if (result.success) {
+                                            message = result.message.ifBlank { if (english) "Room created" else "اتاق ساخته شد" }
+                                            createTitle = ""
+                                            createDescription = ""
+                                            creating = false
+                                            loadRooms("")
+                                        } else {
+                                            error = result.message.ifBlank { if (english) "Could not create room" else "ساخت اتاق ناموفق بود" }
+                                        }
+                                    } catch (e: Exception) {
+                                        error = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Purple)
+                    ) { Text(if (english) "Create" else "ساخت اتاق") }
+                }
+            }
+        }
+        if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), modifier = Modifier.padding(top = 6.dp))
+        if (message.isNotBlank()) Text(message, color = Color(0xFF16803C), modifier = Modifier.padding(top = 6.dp))
+        if (loading) CircularProgressIndicator(color = Purple,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(10.dp))
+        if (!loading && rooms.isEmpty() && error.isEmpty()) {
+            EmptyState(
+                if (english) "No public rooms found" else "اتاق عمومی‌ای پیدا نشد",
+                if (english) "Create a room or try another search." else "یک اتاق بساز یا عبارت دیگری جست‌وجو کن."
+            )
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                items(rooms, key = { it.id }) { room ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(15.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(room.title, color = DeepPurple, fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp, modifier = Modifier.weight(1f))
+                                Text(
+                                    if (room.isPublic) { if (english) "Public" else "عمومی" }
+                                    else { if (english) "Private" else "خصوصی" },
+                                    color = if (room.isPublic) Color(0xFF16803C) else Purple,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            if (room.description.isNotBlank()) {
+                                Text(room.description, color = Color.Gray, fontSize = 13.sp,
+                                    modifier = Modifier.padding(top = 4.dp))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                                Text(
+                                    if (english) "${room.memberCount} members" else "${room.memberCount} عضو",
+                                    color = Color.Gray, fontSize = 12.sp, modifier = Modifier.weight(1f)
+                                )
+                                if (joinedIds.contains(room.id)) {
+                                    Text(if (english) "Joined" else "عضو هستی",
+                                        color = Color(0xFF16803C), fontWeight = FontWeight.SemiBold)
+                                } else if (room.isPublic) {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            try {
+                                                val result = ApiClient.post(
+                                                    "join_room.php",
+                                                    org.json.JSONObject().put("room_id", room.id),
+                                                    token
+                                                )
+                                                if (result.success) {
+                                                    joinedIds = joinedIds + room.id
+                                                    message = result.message.ifBlank { if (english) "Joined the room" else "عضویت انجام شد" }
+                                                } else {
+                                                    error = result.message.ifBlank { if (english) "Could not join room" else "عضویت ناموفق بود" }
+                                                }
+                                            } catch (e: Exception) {
+                                                error = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
+                                            }
+                                        }
+                                    }) { Text(if (english) "Join" else "عضویت") }
+                                } else {
+                                    Text(if (english) "Invitation only" else "فقط با دعوت",
+                                        color = Color.Gray, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 
 @Composable
