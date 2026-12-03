@@ -968,7 +968,10 @@ private fun GroupsScreen(english: Boolean, token: String, onOpenGroup: (GroupEnt
     var loading by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
-    var memberIds by remember { mutableStateOf("") }
+    var memberSearch by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<Pair<Long, String>>>(emptyList()) }
+    var selectedMemberIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var searchingMembers by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -1005,17 +1008,52 @@ private fun GroupsScreen(english: Boolean, token: String, onOpenGroup: (GroupEnt
             Card(Modifier.fillMaxWidth().padding(top = 8.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(12.dp)) {
                     OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (english) "Group name" else "نام گروه") })
-                    OutlinedTextField(memberIds, { memberIds = it }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), label = { Text(if (english) "Member user IDs (comma separated, optional)" else "شناسه عددی کاربران (با ویرگول جدا کن؛ اختیاری)") })
-                    Text(if (english) "Find user IDs in Friends > Search before adding members." else "برای پیدا کردن شناسه کاربران، از بخش دوستان و جست‌وجوی کاربران استفاده کن.", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 5.dp))
+                    OutlinedTextField(memberSearch, { memberSearch = it }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), singleLine = true, label = { Text(if (english) "Search members by username" else "جست‌وجوی اعضا با نام کاربری") })
+                    Button(onClick = {
+                        if (memberSearch.trim().length < 3) error = if (english) "Enter at least 3 characters" else "حداقل ۳ حرف وارد کن"
+                        else scope.launch {
+                            searchingMembers = true
+                            try {
+                                val result = ApiClient.get("search_users.php?username=" + android.net.Uri.encode(memberSearch.trim()), token)
+                                if (result.success) {
+                                    val arr = result.body.optJSONArray("users") ?: result.body.optJSONArray("results") ?: result.body.optJSONArray("data")
+                                    val found = mutableListOf<Pair<Long, String>>()
+                                    if (arr != null) for (i in 0 until arr.length()) {
+                                        val u = arr.optJSONObject(i) ?: continue
+                                        val id = u.optLong("id", u.optLong("user_id"))
+                                        val name = u.optString("username", u.optString("name"))
+                                        if (id > 0 && name.isNotBlank()) found.add(id to name)
+                                    }
+                                    searchResults = found
+                                    if (found.isEmpty()) message = if (english) "No users found" else "کاربری پیدا نشد"
+                                } else error = result.message.ifBlank { if (english) "Search failed" else "جست‌وجو ناموفق بود" }
+                            } catch (e: Exception) { error = e.message ?: if (english) "Connection error" else "خطا در اتصال" }
+                            finally { searchingMembers = false }
+                        }
+                    }, enabled = !searchingMembers, modifier = Modifier.fillMaxWidth()) { Text(if (searchingMembers) { if (english) "Searching..." else "در حال جست‌وجو..." } else { if (english) "Search users" else "جست‌وجوی کاربران" }) }
+                    if (searchResults.isNotEmpty()) {
+                        Text(if (english) "Select members" else "اعضای موردنظر را انتخاب کن", color = DeepPurple, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                        searchResults.forEach { (userId, userName) ->
+                            Row(Modifier.fillMaxWidth().clickable {
+                                selectedMemberIds = if (selectedMemberIds.contains(userId)) selectedMemberIds - userId else selectedMemberIds + userId
+                            }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.Checkbox(checked = selectedMemberIds.contains(userId), onCheckedChange = { checked ->
+                                    selectedMemberIds = if (checked) selectedMemberIds + userId else selectedMemberIds - userId
+                                })
+                                Text(userName, color = DeepPurple)
+                            }
+                        }
+                    }
+                    Text((if (english) "Selected: " else "انتخاب‌شده: ") + selectedMemberIds.size, color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
                     Button(onClick = {
                         if (title.trim().length < 3) error = if (english) "Group name must have at least 3 characters" else "نام گروه باید حداقل ۳ حرف باشد"
                         else {
-                            val ids = memberIds.split(",", " ", "،").mapNotNull { it.trim().toLongOrNull() }.filter { it > 0 }.distinct()
+                            val ids = selectedMemberIds.toList()
                             scope.launch {
                                 try {
                                     val arr = org.json.JSONArray(); ids.forEach { arr.put(it) }
                                     val result = ApiClient.post("create_group.php", org.json.JSONObject().put("title", title.trim()).put("member_ids", arr), token)
-                                    if (result.success) { message = result.message.ifBlank { if (english) "Group created" else "گروه ساخته شد" }; title = ""; memberIds = ""; creating = false; loadGroups() }
+                                    if (result.success) { message = result.message.ifBlank { if (english) "Group created" else "گروه ساخته شد" }; title = ""; memberSearch = ""; searchResults = emptyList(); selectedMemberIds = emptySet(); creating = false; loadGroups() }
                                     else error = result.message.ifBlank { if (english) "Could not create group" else "ساخت گروه ناموفق بود" }
                                 } catch (e: Exception) { error = e.message ?: if (english) "Connection error" else "خطا در اتصال" }
                             }
