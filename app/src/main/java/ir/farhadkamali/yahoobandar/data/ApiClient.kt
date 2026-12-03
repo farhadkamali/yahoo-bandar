@@ -1,8 +1,11 @@
 package ir.farhadkamali.yahoobandar.data
 
+import android.content.Context
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -63,6 +66,61 @@ object ApiClient {
 
     suspend fun post(path: String, payload: JSONObject, token: String? = null): ApiResult =
         request(path, "POST", payload, token)
+
+    suspend fun uploadMedia(
+        context: Context,
+        uri: Uri,
+        conversationId: Long,
+        token: String,
+        displayName: String
+    ): ApiResult = withContext(Dispatchers.IO) {
+        require(conversationId > 0) { "Invalid conversation" }
+        require(token.isNotBlank()) { "Login required" }
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        val allowed = mime.startsWith("image/") || mime.startsWith("audio/") ||
+            mime == "application/pdf" || mime == "text/plain" ||
+            mime == "application/msword" ||
+            mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        require(allowed) { "This file type is not supported" }
+        val bytes = resolver.openInputStream(uri)?.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 10 * 1024 * 1024) { "File must be 10 MB or smaller" }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        } ?: throw IOException("Could not read selected file")
+        val safeName = displayName.substringAfterLast('/').substringAfterLast('\\').take(120).ifBlank { "attachment" }
+        val part = MultipartBody.Part.createFormData(
+            "file", safeName, bytes.toRequestBody(mime.toMediaType())
+        )
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("conversation_id", conversationId.toString())
+            .addPart(part)
+            .build()
+        val request = Request.Builder()
+            .url(BASE_URL + "upload_media.php")
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer $token")
+            .post(body)
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val json = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+            ApiResult(
+                response.code,
+                response.isSuccessful && json.optBoolean("success", false),
+                json.optString("message", if (response.isSuccessful) "Unexpected server response" else "Server error (" + response.code + ")"),
+                json
+            )
+        }
+    }
 
     private suspend fun request(
         path: String,
