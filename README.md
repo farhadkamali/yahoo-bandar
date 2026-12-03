@@ -1,18 +1,19 @@
 # Yahoo Bandar
 
-Android chat application project.
+Native Android chat application project.
 
-## Brand asset
+## Brand assets
 
-- App icon: [assets/yahoo-bandar-icon.svg](assets/yahoo-bandar-icon.svg)
-- The icon is an original purple chat-bubble design for this project; it is not an official Yahoo! corporate logo.
+- SVG concept icon: [assets/yahoo-bandar-icon.svg](assets/yahoo-bandar-icon.svg)
+- Android launcher icon: adaptive vector resources under `app/src/main/res/`
+- The branding is an original purple chat-bubble design, not an official Yahoo! corporate logo.
 
 ## Product direction
 
-- Platform: native Android
-- UI direction: classic messenger-inspired interface with an independent visual identity
-- Authentication: username and password
-- Messaging: public rooms, private rooms, and one-to-one chats
+- Native Android app using Kotlin and Jetpack Compose
+- Classic messenger-inspired interface with an independent visual identity
+- Username and password authentication (backend connection not added yet)
+- Planned messaging: public rooms, private rooms, and one-to-one chats
 - Planned social features: friends, groups, stickers, voice messages, search, and notifications
 - Planned administration: moderation tools, reports, and account controls
 
@@ -20,22 +21,20 @@ Android chat application project.
 
 - Android client: Kotlin + Jetpack Compose
 - Backend: PHP API and MySQL on the hosting account
-- Real-time messaging: to be selected after checking hosting support for persistent WebSocket connections
-- Push notifications: to be evaluated during implementation
+- Real-time messaging: decide after checking hosting support for persistent WebSocket connections
+- Push notifications: evaluate during implementation
 
-## Repository layout (planned)
+## Repository layout
 
-```
-android/          Android application
-backend/          PHP API and server-side code
-database/         Database schema and migrations
-assets/           App branding and design assets
-docs/             Architecture and setup notes
-```
+- `app/`: Android application
+- `assets/`: branding assets
+- `backend/`: planned PHP API
+- `database/`: planned database schema and migrations
+- `docs/`: planned architecture and setup notes
 
 ## Development status
 
-Project setup and initial branding asset. Application code and backend will be added in stages.
+Initial Android project scaffold and launcher icon are committed. The current screen is a UI starting point only; login, messaging, database, and backend services are not connected yet.
 
 ## Important
 
