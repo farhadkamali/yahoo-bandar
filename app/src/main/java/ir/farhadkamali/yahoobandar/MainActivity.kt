@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import ir.farhadkamali.yahoobandar.data.ApiClient
+import kotlinx.coroutines.launch
 
 private val Purple = Color(0xFF7200D8)
 private val DeepPurple = Color(0xFF190044)
@@ -93,13 +96,15 @@ private fun YahooBandarApp() {
             var confirmPassword by remember { mutableStateOf("") }
             var code by remember { mutableStateOf("") }
             var error by remember { mutableStateOf("") }
+            var isRegistering by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
 
             when (screen) {
                 "register" -> RegisterScreen(
                     english, { english = !english },
                     username, { username = it }, email, { email = it },
                     password, { password = it }, confirmPassword, { confirmPassword = it },
-                    error,
+                    error, isRegistering,
                     onContinue = {
                         error = when {
                             username.trim().isEmpty() -> if (english) "Enter a username" else "نام کاربری را وارد کن"
@@ -108,7 +113,31 @@ private fun YahooBandarApp() {
                             password != confirmPassword -> if (english) "Passwords do not match" else "تکرار رمز عبور مطابقت ندارد"
                             else -> ""
                         }
-                        if (error.isEmpty()) { error = ""; screen = "verify" }
+                        if (error.isEmpty() && !isRegistering) {
+                            scope.launch {
+                                isRegistering = true
+                                try {
+                                    val result = ApiClient.register(
+                                        username.trim(),
+                                        email.trim(),
+                                        password,
+                                        confirmPassword
+                                    )
+                                    if (result.success) {
+                                        error = ""
+                                        screen = "verify"
+                                    } else {
+                                        error = result.message.ifBlank {
+                                            if (english) "Registration failed" else "ثبت‌نام ناموفق بود"
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    error = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
+                                } finally {
+                                    isRegistering = false
+                                }
+                            }
+                        }
                     }
                 )
                 "verify" -> VerifyScreen(
@@ -140,7 +169,7 @@ private fun RegisterScreen(
     email: String, onEmail: (String) -> Unit,
     password: String, onPassword: (String) -> Unit,
     confirmPassword: String, onConfirmPassword: (String) -> Unit,
-    error: String, onContinue: () -> Unit
+    error: String, isLoading: Boolean, onContinue: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize().background(Page).padding(horizontal = 24.dp),
@@ -155,12 +184,10 @@ private fun RegisterScreen(
         FormField(if (english) "Password" else "رمز عبور", password, onPassword, secret = true)
         FormField(if (english) "Confirm password" else "تکرار رمز عبور", confirmPassword, onConfirmPassword, secret = true)
         if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), modifier = Modifier.padding(top = 8.dp))
-        Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+        Button(onClick = onContinue, enabled = !isLoading, modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Purple), shape = RoundedCornerShape(14.dp)) {
-            Text(if (english) "Continue to email verification" else "ادامه و دریافت کد تأیید")
+            Text(if (isLoading) { if (english) "Sending..." else "در حال ارسال..." } else { if (english) "Continue to email verification" else "ثبت‌نام و ارسال کد تأیید" })
         }
-        Text(if (english) "Preview only: email delivery is not active yet" else "نسخه پیش‌نمایش: ارسال واقعی ایمیل هنوز فعال نیست",
-            color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
     }
 }
 
