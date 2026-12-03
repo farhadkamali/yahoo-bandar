@@ -100,6 +100,10 @@ private fun YahooBandarApp() {
             var isRegistering by remember { mutableStateOf(false) }
             var isVerifying by remember { mutableStateOf(false) }
             var emailVerified by remember { mutableStateOf(false) }
+            var loginName by remember { mutableStateOf("") }
+            var loginPassword by remember { mutableStateOf("") }
+            var isLoggingIn by remember { mutableStateOf(false) }
+            var sessionToken by remember { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
 
             when (screen) {
@@ -179,10 +183,53 @@ private fun YahooBandarApp() {
                     },
                     isLoading = isVerifying,
                     isVerified = emailVerified,
+                    onContinueToLogin = { screen = "login"; loginName = email; loginPassword = ""; error = "" },
                     message = error
                 )
+                "login" -> LoginScreen(
+                    english = english,
+                    onLanguage = { english = !english },
+                    loginName = loginName,
+                    onLoginName = { loginName = it },
+                    password = loginPassword,
+                    onPassword = { loginPassword = it },
+                    isLoading = isLoggingIn,
+                    message = error,
+                    onLogin = {
+                        if (loginName.isBlank() || loginPassword.isBlank()) {
+                            error = if (english) "Enter your username/email and password" else "نام کاربری یا ایمیل و رمز عبور را وارد کن"
+                        } else if (!isLoggingIn) {
+                            scope.launch {
+                                isLoggingIn = true
+                                error = ""
+                                try {
+                                    val result = ApiClient.login(loginName.trim(), loginPassword)
+                                    val token = result.body.optString("token")
+                                    if (result.success && token.isNotBlank()) {
+                                        sessionToken = token
+                                        loginPassword = ""
+                                        error = ""
+                                        screen = "home"
+                                    } else {
+                                        error = result.message.ifBlank {
+                                            if (english) "Login failed. Check your details." else "ورود ناموفق بود؛ اطلاعات را بررسی کن."
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    error = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
+                                } finally {
+                                    isLoggingIn = false
+                                }
+                            }
+                        }
+                    },
+                    onGoToRegister = { screen = "register"; error = "" }
+                )
                 else -> HomeScreen(english, { english = !english }) {
-                    screen = "register"; password = ""; confirmPassword = ""; code = ""; error = ""
+                    sessionToken = null
+                    loginPassword = ""
+                    screen = "login"
+                    error = ""
                 }
             }
         }
@@ -246,6 +293,7 @@ private fun VerifyScreen(
     onVerify: () -> Unit,
     isLoading: Boolean,
     isVerified: Boolean,
+    onContinueToLogin: () -> Unit,
     message: String
 ) {
     Column(Modifier.fillMaxSize().background(Page).padding(24.dp),
@@ -285,8 +333,78 @@ private fun VerifyScreen(
                 }
             )
         }
+        if (isVerified) {
+            Button(
+                onClick = onContinueToLogin,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16803C))
+            ) {
+                Text(if (english) "Continue to login" else "ادامه و ورود به حساب")
+            }
+        }
         TextButton(onClick = onBack) {
             Text(if (english) "Back to registration" else "بازگشت به ثبت‌نام")
+        }
+    }
+}
+
+@Composable
+private fun LoginScreen(
+    english: Boolean,
+    onLanguage: () -> Unit,
+    loginName: String,
+    onLoginName: (String) -> Unit,
+    password: String,
+    onPassword: (String) -> Unit,
+    isLoading: Boolean,
+    message: String,
+    onLogin: () -> Unit,
+    onGoToRegister: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(Page).padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        LanguageButton(english, onLanguage)
+        Text("Yahoo bandar", color = DeepPurple, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text(
+            if (english) "Sign in to your account" else "ورود به حساب کاربری",
+            color = Color.Gray,
+            modifier = Modifier.padding(top = 8.dp, bottom = 22.dp)
+        )
+        FormField(
+            if (english) "Username or email" else "نام کاربری یا ایمیل",
+            loginName,
+            onLoginName,
+            keyboardType = KeyboardType.Email
+        )
+        FormField(
+            if (english) "Password" else "رمز عبور",
+            password,
+            onPassword,
+            secret = true
+        )
+        if (message.isNotBlank()) {
+            Text(message, color = Color(0xFFB3261E), modifier = Modifier.padding(top = 10.dp))
+        }
+        Button(
+            onClick = onLogin,
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Purple),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text(
+                if (isLoading) {
+                    if (english) "Signing in..." else "در حال ورود..."
+                } else {
+                    if (english) "Sign in" else "ورود"
+                }
+            )
+        }
+        TextButton(onClick = onGoToRegister) {
+            Text(if (english) "Create a new account" else "ساخت حساب کاربری جدید")
         }
     }
 }
