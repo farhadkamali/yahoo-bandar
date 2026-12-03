@@ -1089,6 +1089,11 @@ private fun GroupChatScreen(english: Boolean, token: String, group: GroupEntry, 
     var loading by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var memberQuery by remember { mutableStateOf("") }
+    var memberResults by remember { mutableStateOf<List<Pair<Long, String>>>(emptyList()) }
+    var searchingMembers by remember { mutableStateOf(false) }
+    var memberActionBusy by remember { mutableStateOf(false) }
+    var memberMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun refresh() {
         if (loading) return
@@ -1117,6 +1122,64 @@ private fun GroupChatScreen(english: Boolean, token: String, group: GroupEntry, 
             TextButton(onClick = { refresh() }, enabled = !loading) { Text(if (english) "Refresh" else "تازه‌سازی") }
         }
         if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E))
+        Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(10.dp)) {
+                Text(if (english) "Group member management" else "مدیریت اعضای گروه", color = DeepPurple, fontWeight = FontWeight.Bold)
+                OutlinedTextField(memberQuery, { memberQuery = it }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp), singleLine = true,
+                    label = { Text(if (english) "Search username" else "جست‌وجوی نام کاربری") })
+                Button(onClick = {
+                    if (memberQuery.trim().length < 3) memberMessage = if (english) "Enter at least 3 characters" else "حداقل ۳ حرف وارد کن"
+                    else scope.launch {
+                        searchingMembers = true; memberMessage = ""
+                        try {
+                            val result = ApiClient.get("search_users.php?username=" + android.net.Uri.encode(memberQuery.trim()), token)
+                            if (result.success) {
+                                val arr = result.body.optJSONArray("users") ?: result.body.optJSONArray("results") ?: result.body.optJSONArray("data")
+                                val found = mutableListOf<Pair<Long, String>>()
+                                if (arr != null) for (i in 0 until arr.length()) {
+                                    val user = arr.optJSONObject(i) ?: continue
+                                    val id = user.optLong("id", user.optLong("user_id"))
+                                    val name = user.optString("username", user.optString("name"))
+                                    if (id > 0 && name.isNotBlank()) found.add(id to name)
+                                }
+                                memberResults = found
+                                if (found.isEmpty()) memberMessage = if (english) "No users found" else "کاربری پیدا نشد"
+                            } else memberMessage = result.message
+                        } catch (e: Exception) { memberMessage = e.message ?: if (english) "Search failed" else "جست‌وجو ناموفق بود" }
+                        finally { searchingMembers = false }
+                    }
+                }, enabled = !searchingMembers, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (searchingMembers) { if (english) "Searching..." else "در حال جست‌وجو..." } else { if (english) "Find users" else "جست‌وجوی کاربران" })
+                }
+                memberResults.forEach { (userId, userName) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(userName, color = DeepPurple, modifier = Modifier.weight(1f))
+                        TextButton(enabled = !memberActionBusy, onClick = {
+                            scope.launch {
+                                memberActionBusy = true
+                                try {
+                                    val result = ApiClient.post("add_group_member.php", org.json.JSONObject().put("group_id", group.id).put("user_id", userId), token)
+                                    memberMessage = result.message.ifBlank { if (result.success) { if (english) "Member added" else "عضو اضافه شد" } else { if (english) "Could not add member" else "افزودن عضو ناموفق بود" } }
+                                } catch (e: Exception) { memberMessage = e.message ?: if (english) "Action failed" else "عملیات ناموفق بود" }
+                                finally { memberActionBusy = false }
+                            }
+                        }) { Text(if (english) "Add" else "افزودن") }
+                        TextButton(enabled = !memberActionBusy, onClick = {
+                            scope.launch {
+                                memberActionBusy = true
+                                try {
+                                    val result = ApiClient.post("remove_group_member.php", org.json.JSONObject().put("group_id", group.id).put("user_id", userId), token)
+                                    memberMessage = result.message.ifBlank { if (result.success) { if (english) "Member removed" else "عضو حذف شد" } else { if (english) "Could not remove member" else "حذف عضو ناموفق بود" } }
+                                } catch (e: Exception) { memberMessage = e.message ?: if (english) "Action failed" else "عملیات ناموفق بود" }
+                                finally { memberActionBusy = false }
+                            }
+                        }) { Text(if (english) "Remove" else "حذف", color = Color(0xFFB3261E)) }
+                    }
+                }
+                if (memberMessage.isNotBlank()) Text(memberMessage, color = Color(0xFF16803C), fontSize = 12.sp)
+                Text(if (english) "Only the group owner can change membership." else "فقط سازنده گروه اجازه تغییر اعضا را دارد.", color = Color.Gray, fontSize = 11.sp)
+            }
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(messages, key = { it.id }) { msg ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (msg.mine) Alignment.End else Alignment.Start) {
