@@ -1530,6 +1530,7 @@ private fun RoomChatScreen(english: Boolean, token: String, room: RoomEntry, onB
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
+            MediaUploadButton(english, token, room.id, onUploaded = { refresh() }, onError = { error = it })
             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text(if (english) "Message" else "پیام شما") })
             androidx.compose.material3.IconButton(onClick = {
                 val text = draft.trim()
