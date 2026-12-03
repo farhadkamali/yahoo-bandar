@@ -556,11 +556,12 @@ private fun HomeScreen(
                         }
                     }
                 }
+            } else if (selectedTab == 1) {
+                FriendsScreen(english = english, token = token)
             } else {
                 EmptyState(
-                    if (selectedTab == 1) { if (english) "Friends" else "دوستان" } else { if (english) "Chat rooms" else "اتاق‌های گفتگو" },
-                    if (selectedTab == 1) { if (english) "Your friends will appear here" else "فهرست دوستان اینجا نمایش داده می‌شود" }
-                    else { if (english) "Public and private rooms will appear here" else "اتاق‌های عمومی و خصوصی اینجا نمایش داده می‌شوند" }
+                    if (english) "Chat rooms" else "اتاق‌های گفتگو",
+                    if (english) "Public and private rooms will appear here" else "اتاق‌های عمومی و خصوصی اینجا نمایش داده می‌شوند"
                 )
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -746,6 +747,198 @@ private fun ChatScreen(
                                     Text(message.time, color = Color.Gray, fontSize = 10.sp, modifier = Modifier.align(Alignment.End))
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+
+
+private data class FriendEntry(val id: Long, val username: String)
+private data class FriendRequestEntry(val id: Long, val username: String)
+
+@Composable
+private fun FriendsScreen(english: Boolean, token: String) {
+    var searchText by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<FriendEntry>>(emptyList()) }
+    var friends by remember { mutableStateOf<List<FriendEntry>>(emptyList()) }
+    var requests by remember { mutableStateOf<List<FriendRequestEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    fun parseUsers(body: org.json.JSONObject, keys: List<String>): List<FriendEntry> {
+        val array = keys.firstNotNullOfOrNull { body.optJSONArray(it) } ?: return emptyList()
+        val result = mutableListOf<FriendEntry>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val id = item.optLong("id", item.optLong("user_id"))
+            val name = item.optString("username", item.optString("name", ""))
+            if (id > 0 && name.isNotBlank()) result.add(FriendEntry(id, name))
+        }
+        return result
+    }
+
+    fun refreshFriends() {
+        if (loading) return
+        scope.launch {
+            loading = true
+            error = ""
+            try {
+                val friendResult = ApiClient.get("my_friends.php", token)
+                val requestResult = ApiClient.get("friend_requests.php", token)
+                if (friendResult.success) {
+                    friends = parseUsers(friendResult.body, listOf("friends", "users", "data"))
+                } else error = friendResult.message
+                if (requestResult.success) {
+                    val array = listOf("requests", "friend_requests", "data")
+                        .firstNotNullOfOrNull { requestResult.body.optJSONArray(it) }
+                    val parsed = mutableListOf<FriendRequestEntry>()
+                    if (array != null) {
+                        for (i in 0 until array.length()) {
+                            val item = array.optJSONObject(i) ?: continue
+                            val id = item.optLong("id", item.optLong("request_id"))
+                            val name = item.optString("username", item.optString("requester_username", ""))
+                            if (id > 0) parsed.add(FriendRequestEntry(id, name))
+                        }
+                    }
+                    requests = parsed
+                } else if (error.isBlank()) error = requestResult.message
+            } catch (e: Exception) {
+                error = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
+            } finally { loading = false }
+        }
+    }
+
+    fun searchUsers() {
+        val query = searchText.trim()
+        if (query.length < 3) {
+            error = if (english) "Enter at least 3 characters" else "حداقل ۳ حرف وارد کن"
+            return
+        }
+        if (searching) return
+        scope.launch {
+            searching = true
+            error = ""
+            message = ""
+            try {
+                val result = ApiClient.get("search_users.php?username=" + android.net.Uri.encode(query), token)
+                if (result.success) {
+                    searchResults = parseUsers(result.body, listOf("users", "results", "data"))
+                    if (searchResults.isEmpty()) message = if (english) "No users found" else "کاربری پیدا نشد"
+                } else error = result.message
+            } catch (e: Exception) {
+                error = e.message ?: if (english) "Search failed" else "جست‌وجو ناموفق بود"
+            } finally { searching = false }
+        }
+    }
+
+    LaunchedEffect(token) { refreshFriends() }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (english) "Friends" else "دوستان", color = DeepPurple, fontSize = 20.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refreshFriends() }, enabled = !loading) {
+                Text(if (english) "Refresh" else "تازه‌سازی")
+            }
+        }
+        OutlinedTextField(
+            value = searchText, onValueChange = { searchText = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(if (english) "Search by username" else "جست‌وجو با نام کاربری") },
+            shape = RoundedCornerShape(14.dp)
+        )
+        Button(onClick = { searchUsers() }, enabled = !searching,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
+            Text(if (searching) { if (english) "Searching..." else "در حال جست‌وجو..." }
+                else { if (english) "Search users" else "جست‌وجوی کاربران" })
+        }
+        if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), modifier = Modifier.padding(top = 6.dp))
+        if (message.isNotBlank()) Text(message, color = Color(0xFF16803C), modifier = Modifier.padding(top = 6.dp))
+
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (searchResults.isNotEmpty()) {
+                item { Text(if (english) "Search results" else "نتایج جست‌وجو",
+                    color = DeepPurple, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
+                items(searchResults, key = { "search_${it.id}" }) { user ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White),
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(user.username, color = DeepPurple, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = {
+                                scope.launch {
+                                    try {
+                                        val result = ApiClient.post("send_friend_request.php",
+                                            org.json.JSONObject().put("user_id", user.id), token)
+                                        message = result.message
+                                        if (result.success) searchResults = searchResults.filterNot { it.id == user.id }
+                                    } catch (e: Exception) {
+                                        error = e.message ?: if (english) "Request failed" else "ارسال درخواست ناموفق بود"
+                                    }
+                                }
+                            }) { Text(if (english) "Add" else "افزودن") }
+                        }
+                    }
+                }
+            }
+            item { Text(if (english) "Incoming requests" else "درخواست‌های دریافتی",
+                color = DeepPurple, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)) }
+            if (requests.isEmpty()) {
+                item { Text(if (english) "No pending requests" else "درخواست در انتظاری وجود ندارد", color = Color.Gray) }
+            } else {
+                items(requests, key = { "request_${it.id}" }) { request ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White),
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(request.username.ifBlank { if (english) "User" else "کاربر" },
+                                color = DeepPurple, modifier = Modifier.weight(1f))
+                            TextButton(onClick = {
+                                scope.launch {
+                                    try {
+                                        val result = ApiClient.post("respond_friend_request.php",
+                                            org.json.JSONObject().put("request_id", request.id).put("action", "accept"), token)
+                                        message = result.message
+                                        if (result.success) refreshFriends()
+                                    } catch (e: Exception) {
+                                        error = e.message ?: if (english) "Action failed" else "عملیات ناموفق بود"
+                                    }
+                                }
+                            }) { Text(if (english) "Accept" else "تأیید", color = Color(0xFF16803C)) }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    try {
+                                        val result = ApiClient.post("respond_friend_request.php",
+                                            org.json.JSONObject().put("request_id", request.id).put("action", "reject"), token)
+                                        message = result.message
+                                        if (result.success) requests = requests.filterNot { it.id == request.id }
+                                    } catch (e: Exception) {
+                                        error = e.message ?: if (english) "Action failed" else "عملیات ناموفق بود"
+                                    }
+                                }
+                            }) { Text(if (english) "Reject" else "رد", color = Color(0xFFB3261E)) }
+                        }
+                    }
+                }
+            }
+            item { Text(if (english) "My friends" else "دوستان من",
+                color = DeepPurple, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)) }
+            if (friends.isEmpty()) {
+                item { Text(if (english) "Your friends list is empty" else "هنوز دوستی اضافه نکرده‌ای", color = Color.Gray) }
+            } else {
+                items(friends, key = { "friend_${it.id}" }) { friend ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White),
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(friend.username, color = DeepPurple, modifier = Modifier.weight(1f))
+                            Text(if (english) "Friend" else "دوست", color = Color(0xFF16803C), fontSize = 12.sp)
                         }
                     }
                 }
