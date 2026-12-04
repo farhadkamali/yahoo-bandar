@@ -1,37 +1,60 @@
 # Yahoo Bandar
 
-Native Android chat application project.
+Native Android messenger built with Kotlin and Jetpack Compose.
 
-## Current preview
+## Android app
 
-The app preview supports Persian and English with an in-app language toggle. The selected language changes visible labels and messages and switches layout direction between RTL (Persian) and LTR (English).
+- Persian and English interface with RTL/LTR switching.
+- Registration, email-code verification, and login screens.
+- Messenger sections for conversations, friends, groups, and public/private rooms.
+- Private, group, and room message screens.
+- Image/audio/document attachment selection and upload client.
+- Emoji reactions in the private-chat composer.
+- Purple chat identity and Android launcher artwork.
 
-Current screens and UI:
-- Registration form: username, email, password, password confirmation
-- Separate six-digit email verification screen (UI preview only)
-- Main messenger preview with conversations, friends, and rooms tabs
-- Android notification channel and notification permission request entry point
+## Backend connection
 
-Important: registration does not send or verify a real email yet. The PHP/MySQL API, SMTP credentials, one-time code generation/expiry, and server-side verification still need to be implemented. Push notifications are not connected to Firebase Cloud Messaging yet; the current code only prepares the Android notification channel and permission request.
+The Android client currently targets:
 
-## Brand assets
+`https://farhadkamalii.ir/api/`
 
-- SVG concept icon: [assets/yahoo-bandar-icon.svg](assets/yahoo-bandar-icon.svg)
-- Android launcher icon: adaptive vector resources under `app/src/main/res/`
-- The branding is an original purple chat-bubble design, not an official Yahoo! corporate logo.
+The app expects PHP endpoints for authentication, conversations, friends, groups, rooms, and media uploads. Registration and email verification were configured on the hosting account and have been manually confirmed by the project owner.
 
-## Planned architecture
+**Important authentication requirement:** after a successful login, `login.php` must return a non-empty bearer token in JSON, for example:
 
-- Android client: Kotlin + Jetpack Compose
-- Backend: PHP API and MySQL on the hosting account
-- Email verification: SMTP from the hosting email account (after confirming host settings)
-- Push notifications: Firebase Cloud Messaging, pending setup and testing
-- Real-time messaging: decide after checking hosting support for persistent WebSocket connections
+```json
+{
+  "success": true,
+  "message": "Login successful",
+  "token": "RAW_RANDOM_SESSION_TOKEN"
+}
+```
 
-## Development status
+The token must be a newly generated, unpredictable session token. The server should store only its SHA-256 hash in the sessions table and return the raw token once to the app. A response containing only `success` and `message` is not enough to open the authenticated messenger. The current Android build now reports this specific condition instead of displaying a misleading success state.
 
-This is an early UI preview, not a complete or tested release. No APK has been built or verified yet. Chat, accounts, database, SMTP email delivery, and real push delivery are not connected.
+The PHP files deployed in the hosting account are not all mirrored in this repository. Therefore, a successful Android compilation does **not** prove that every server endpoint is deployed or compatible. Server-side integration and real-account tests remain required.
 
-## Important
+## Build
 
-The project name is provisional. Before public release, verify trademark and app-store naming requirements and avoid implying affiliation with Yahoo Inc.
+GitHub Actions builds a debug APK on pushes to `main`:
+
+- Workflow: `.github/workflows/android-apk.yml`
+- Artifact: `yahoo-bandar-debug-apk`
+
+The debug APK is for testing. It is not a Play Store release build. A production release requires a securely managed signing key, backend security review, privacy policy, and end-to-end testing.
+
+## Current limitations / release checklist
+
+- Confirm `login.php` returns the bearer token described above.
+- Test every API endpoint against the live MySQL schema.
+- Implement authenticated/private media downloads; uploaded attachments must not be publicly readable by URL.
+- Persist sessions securely and implement logout/session expiry and revocation.
+- Configure and test Firebase Cloud Messaging before claiming push notifications.
+- Add rate limiting, authorization checks, blocking enforcement, and server-side validation to all relevant endpoints.
+- Use an original brand identity and review naming/trademark requirements before public release; this project is not affiliated with Yahoo Inc.
+
+## Technology
+
+- Android: Kotlin, Jetpack Compose, Material 3
+- Backend: PHP and MySQL on the project owner's hosting account
+- Email verification: SMTP through the hosting mailbox
