@@ -1353,25 +1353,53 @@ private fun RoomsScreen(english: Boolean, token: String, onOpenRoom: (RoomEntry)
                 } ?: ""
                 val result = ApiClient.get("rooms.php" + suffix, token)
                 if (result.success) {
-                    val array = result.body.optJSONArray("rooms")
-                        ?: result.body.optJSONArray("data")
-                        ?: result.body.optJSONArray("conversations")
+                    // APIs may return the room list at the root, under data/result,
+                    // or nested one level deeper. Accept the common response shapes.
+                    val roots = mutableListOf<org.json.JSONObject>()
+                    roots.add(result.body)
+                    result.body.optJSONObject("data")?.let { roots.add(it) }
+                    result.body.optJSONObject("result")?.let { roots.add(it) }
+                    var array: org.json.JSONArray? = null
+                    for (root in roots) {
+                        array = root.optJSONArray("rooms")
+                            ?: root.optJSONArray("items")
+                            ?: root.optJSONArray("results")
+                            ?: root.optJSONArray("conversations")
+                            ?: root.optJSONArray("data")
+                        if (array != null) break
+                    }
                     val parsed = mutableListOf<RoomEntry>()
                     if (array != null) {
                         for (i in 0 until array.length()) {
                             val item = array.optJSONObject(i) ?: continue
-                            val id = item.optLong("id", item.optLong("conversation_id", item.optLong("room_id")))
+                            val id = item.optLong(
+                                "room_id",
+                                item.optLong("id", item.optLong("chat_room_id", item.optLong("conversation_id")))
+                            )
                             if (id <= 0) continue
+                            val title = item.optString(
+                                "title",
+                                item.optString("room_title", item.optString("room_name", item.optString("name", "")))
+                            ).ifBlank { if (english) "Chat room" else "اتاق گفتگو" }
+                            val publicValue = item.opt("is_public")
+                            val isPublic = when (publicValue) {
+                                is Number -> publicValue.toInt() == 1
+                                is Boolean -> publicValue
+                                is String -> publicValue == "1" || publicValue.equals("true", true) || publicValue.equals("public", true)
+                                else -> item.optBoolean("public", true)
+                            }
                             parsed.add(RoomEntry(
                                 id,
-                                item.optString("title", item.optString("name", if (english) "Chat room" else "اتاق گفتگو")),
-                                item.optString("description", ""),
-                                item.optInt("member_count", item.optInt("members_count", 0)),
-                                item.optInt("is_public", 1) == 1
+                                title,
+                                item.optString("description", item.optString("room_description", "")),
+                                item.optInt("member_count", item.optInt("members_count", item.optInt("members", 0))),
+                                isPublic
                             ))
                         }
                     }
-                    rooms = parsed
+                    // Do not wipe a just-created room from the screen if the list endpoint
+                    // temporarily returns an empty list; allow the user to refresh again.
+                    rooms = if (query.isBlank() && parsed.isEmpty() && rooms.isNotEmpty()) rooms else parsed
                 } else {
                     error = result.message.ifBlank { if (english) "Could not load rooms" else "دریافت اتاق‌ها ناموفق بود" }
                 }
