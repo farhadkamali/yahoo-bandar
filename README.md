@@ -41,7 +41,18 @@ GitHub Actions builds a debug APK on pushes to `main`:
 - Workflow: `.github/workflows/android-apk.yml`
 - Artifact: `yahoo-bandar-debug-apk`
 
-The debug APK is for testing. It is not a Play Store release build. A production release requires a securely managed signing key, backend security review, privacy policy, and end-to-end testing.
+The debug APK is for testing. It is not a Play Store release build.
+
+### Persistent signing for install-over updates
+
+Android only accepts an update when the new APK has the same application ID, a higher version code, and the same signing certificate as the installed app. The CI workflow now increments `versionCode` automatically. It can build a consistently signed release APK when these GitHub Actions repository secrets are configured:
+
+- `RELEASE_KEYSTORE_BASE64`: Base64-encoded private keystore file.
+- `RELEASE_KEYSTORE_PASSWORD`: keystore password.
+- `RELEASE_KEY_ALIAS`: signing key alias.
+- `RELEASE_KEY_PASSWORD`: signing key password.
+
+Keep the keystore and passwords private; never commit them to the repository or send them in chat. Without these secrets, CI falls back to a debug APK. Debug signing keys created on temporary CI runners are not stable between builds, so those APKs are not suitable for reliable install-over updates. Moving from the existing temporary debug-signed test APK to the first permanently signed release APK requires uninstalling the old test app once; after that, keep the same keystore for every update.
 
 ## Current limitations / release checklist
 
