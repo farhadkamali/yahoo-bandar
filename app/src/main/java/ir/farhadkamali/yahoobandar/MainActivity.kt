@@ -153,7 +153,8 @@ private fun YahooBandarApp() {
                                 }
                             }
                         }
-                    }
+                    },
+                    onGoToLogin = { screen = "login"; loginName = ""; loginPassword = ""; error = "" }
                 )
                 "verify" -> VerifyScreen(
                     english = english,
@@ -301,7 +302,7 @@ private fun RegisterScreen(
     email: String, onEmail: (String) -> Unit,
     password: String, onPassword: (String) -> Unit,
     confirmPassword: String, onConfirmPassword: (String) -> Unit,
-    error: String, isLoading: Boolean, onContinue: () -> Unit
+    error: String, isLoading: Boolean, onContinue: () -> Unit, onGoToLogin: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize().background(
@@ -321,6 +322,9 @@ private fun RegisterScreen(
         Button(onClick = onContinue, enabled = !isLoading, modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Purple), shape = RoundedCornerShape(14.dp)) {
             Text(if (isLoading) { if (english) "Sending..." else "در حال ارسال..." } else { if (english) "Continue to email verification" else "ثبت‌نام و ارسال کد تأیید" })
+        }
+        TextButton(onClick = onGoToLogin, modifier = Modifier.padding(top = 8.dp)) {
+            Text(if (english) "Already have an account? Sign in" else "قبلاً حساب ساخته‌ای؟ ورود با آیدی", color = Purple, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -427,7 +431,7 @@ private fun LoginScreen(
             modifier = Modifier.padding(top = 8.dp, bottom = 22.dp)
         )
         FormField(
-            if (english) "Username or email" else "نام کاربری یا ایمیل",
+            if (english) "Your ID (username) or email" else "آیدی / نام کاربری یا ایمیل",
             loginName,
             onLoginName,
             keyboardType = KeyboardType.Email
