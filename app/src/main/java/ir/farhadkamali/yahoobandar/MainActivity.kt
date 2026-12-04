@@ -226,7 +226,9 @@ private fun YahooBandarApp() {
                                         error = ""
                                         screen = "home"
                                     } else {
-                                        error = result.message.ifBlank {
+                                        error = if (result.success) {
+                                            if (english) "The server confirmed login but returned no session token. The login API response must include token." else "سرور ورود را تأیید کرد اما توکن نشست نفرستاد؛ پاسخ login.php باید فیلد token داشته باشد."
+                                        } else result.message.ifBlank {
                                             if (english) "Login failed. Check your details." else "ورود ناموفق بود؛ اطلاعات را بررسی کن."
                                         }
                                     }
