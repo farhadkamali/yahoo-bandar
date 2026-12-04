@@ -31,6 +31,15 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Download Persian typeface
+        shell: bash
+        run: |
+          mkdir -p app/src/main/res/font
+          curl --fail --location --retry 3 "https://fonts.gstatic.com/s/vazirmatn/v16/Dxx78j6PP2D_kU2muijPEe1n2vVbfJRklWgzOReZ72DF_QY.ttf" -o app/src/main/res/font/vazirmatn_regular.ttf
+          curl --fail --location --retry 3 "https://fonts.gstatic.com/s/vazirmatn/v16/Dxx78j6PP2D_kU2muijPEe1n2vVbfJRklY80OReZ72DF_QY.ttf" -o app/src/main/res/font/vazirmatn_bold.ttf
+          test -s app/src/main/res/font/vazirmatn_regular.ttf
+          test -s app/src/main/res/font/vazirmatn_bold.ttf
+
       - name: Build APK
         id: build
         shell: bash
