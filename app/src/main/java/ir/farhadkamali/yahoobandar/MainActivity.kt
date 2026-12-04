@@ -662,7 +662,7 @@ private fun HomeScreen(
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3, onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Default.GroupWork, contentDescription = null) },
+                    icon = { Icon(Icons.Default.Groups, contentDescription = null) },
                     label = { Text(if (english) "Groups" else "گروه‌ها") }
                 )
             }
