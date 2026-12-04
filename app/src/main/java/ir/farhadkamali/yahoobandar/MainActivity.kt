@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import ir.farhadkamali.yahoobandar.data.ApiClient
+import ir.farhadkamali.yahoobandar.security.SessionStore
 import kotlinx.coroutines.launch
 
 private val Purple = Color(0xFF7200D8)
@@ -102,9 +103,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun YahooBandarApp() {
     var english by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current.applicationContext
+    val initialSessionToken = remember { SessionStore.read(appContext) }
     CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
         MaterialTheme {
-            var screen by remember { mutableStateOf("register") }
+            var screen by remember { mutableStateOf(if (initialSessionToken != null) "home" else "register") }
             var username by remember { mutableStateOf("") }
             var email by remember { mutableStateOf("") }
             var password by remember { mutableStateOf("") }
@@ -117,7 +120,7 @@ private fun YahooBandarApp() {
             var loginName by remember { mutableStateOf("") }
             var loginPassword by remember { mutableStateOf("") }
             var isLoggingIn by remember { mutableStateOf(false) }
-            var sessionToken by remember { mutableStateOf<String?>(null) }
+            var sessionToken by remember { mutableStateOf<String?>(initialSessionToken) }
             val scope = rememberCoroutineScope()
 
             when (screen) {
@@ -228,6 +231,7 @@ private fun YahooBandarApp() {
                                         ?: session?.optString("token")?.takeIf { !it.isNullOrBlank() }
                                         ?: ""
                                     if (result.success && token.isNotBlank()) {
+                                        SessionStore.save(appContext, token)
                                         sessionToken = token
                                         loginPassword = ""
                                         error = ""
@@ -254,6 +258,7 @@ private fun YahooBandarApp() {
                     onLanguage = { english = !english },
                     token = sessionToken.orEmpty(),
                     onLogout = {
+                        SessionStore.clear(appContext)
                         sessionToken = null
                         loginPassword = ""
                         screen = "login"
