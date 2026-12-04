@@ -13,6 +13,8 @@ val signingProperties = Properties().apply {
     }
 }
 
+val ciVersionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orElse("1").get().toInt()
+
 android {
     namespace = "ir.farhadkamali.yahoobandar"
     compileSdk = 35
@@ -23,8 +25,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Increase versionCode for every published update; never reuse it.
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = ciVersionCode
+        versionName = "1.0.$ciVersionCode"
     }
 
     signingConfigs {
