@@ -39,6 +39,18 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -82,7 +94,11 @@ import kotlinx.coroutines.launch
 
 private val Purple = Color(0xFF7200D8)
 private val DeepPurple = Color(0xFF190044)
-private val Page = Color(0xFFF7F4FC)
+private val Page = Color(0xFFF4F7FB)
+private val YahooFont = FontFamily(
+    Font(R.font.vazirmatn_regular, FontWeight.Normal),
+    Font(R.font.vazirmatn_bold, FontWeight.Bold)
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,7 +122,7 @@ private fun YahooBandarApp() {
     val appContext = LocalContext.current.applicationContext
     val initialSessionToken = remember { SessionStore.read(appContext) }
     CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
-        MaterialTheme {
+        MaterialTheme(typography = androidx.compose.material3.Typography(defaultFontFamily = YahooFont)) {
             var screen by remember { mutableStateOf(if (initialSessionToken != null) "home" else "register") }
             var username by remember { mutableStateOf("") }
             var email by remember { mutableStateOf("") }
@@ -490,6 +506,7 @@ private data class ChatPreview(
     val time: String
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScreen(
     english: Boolean,
@@ -501,6 +518,7 @@ private fun HomeScreen(
     var chats by remember { mutableStateOf<List<ChatPreview>>(emptyList()) }
     var isLoadingChats by remember { mutableStateOf(false) }
     var chatError by remember { mutableStateOf("") }
+    var searchText by remember { mutableStateOf("") }
     var selectedChat by remember { mutableStateOf<ChatPreview?>(null) }
     var selectedRoom by remember { mutableStateOf<RoomEntry?>(null) }
     var selectedGroup by remember { mutableStateOf<GroupEntry?>(null) }
@@ -515,10 +533,7 @@ private fun HomeScreen(
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             profilePhoto = uri.toString()
             prefs.edit().putString("photo_uri", profilePhoto).apply()
@@ -540,31 +555,25 @@ private fun HomeScreen(
                     if (array != null) {
                         for (i in 0 until array.length()) {
                             val item = array.optJSONObject(i) ?: continue
-                            parsed.add(
-                                ChatPreview(
-                                    conversationId = item.optLong("conversation_id", item.optLong("id")),
-                                    title = item.optString("other_username",
-                                        item.optString("username", item.optString("title",
-                                            if (english) "Conversation" else "گفتگو"))),
-                                    preview = item.optString("last_message",
-                                        item.optString("last_message_body",
-                                            if (english) "No messages yet" else "هنوز پیامی وجود ندارد")),
-                                    time = item.optString("last_message_time", item.optString("created_at", ""))
-                                )
-                            )
+                            parsed.add(ChatPreview(
+                                conversationId = item.optLong("conversation_id", item.optLong("id")),
+                                title = item.optString("other_username",
+                                    item.optString("username", item.optString("title",
+                                        if (english) "Conversation" else "گفتگو"))),
+                                preview = item.optString("last_message",
+                                    item.optString("last_message_body",
+                                        if (english) "No messages yet" else "هنوز پیامی وجود ندارد")),
+                                time = item.optString("last_message_time", item.optString("created_at", ""))
+                            ))
                         }
                     }
                     chats = parsed
-                } else {
-                    chatError = result.message.ifBlank {
-                        if (english) "Could not load conversations" else "دریافت گفتگوها ناموفق بود"
-                    }
+                } else chatError = result.message.ifBlank {
+                    if (english) "Could not load conversations" else "دریافت گفتگوها ناموفق بود"
                 }
             } catch (e: Exception) {
                 chatError = e.message ?: if (english) "Connection error" else "خطا در اتصال به سرور"
-            } finally {
-                isLoadingChats = false
-            }
+            } finally { isLoadingChats = false }
         }
     }
 
@@ -589,109 +598,176 @@ private fun HomeScreen(
             onDisplayNameChange = { profileName = it },
             photoUri = profilePhoto,
             onChoosePhoto = { avatarPicker.launch(arrayOf("image/*")) },
-            onSave = {
-                prefs.edit().putString("display_name", profileName.trim()).apply()
-            },
+            onSave = { prefs.edit().putString("display_name", profileName.trim()).apply() },
             onBack = { selectedTab = 0 },
             onLogout = onLogout
         )
         return
     }
 
+    val filteredChats = chats.filter {
+        it.title.contains(searchText, ignoreCase = true) ||
+            it.preview.contains(searchText, ignoreCase = true)
+    }
+
     Scaffold(
-        containerColor = Color(0xFFF3F6FA),
+        containerColor = Color(0xFFF4F7FB),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Yahoo bandar", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                        Text(
+                            when (selectedTab) {
+                                0 -> if (english) "Your conversations" else "گفتگوهای شما"
+                                1 -> if (english) "Find and add people" else "پیدا کردن و افزودن دوستان"
+                                2 -> if (english) "Discover chat rooms" else "اتاق‌های گفتگو"
+                                else -> if (english) "Your communities" else "گروه‌های شما"
+                            },
+                            fontSize = 11.sp,
+                            color = Color(0xFF718096),
+                            fontWeight = FontWeight.Normal
+                        )
+                    }
+                },
+                actions = {
+                    TextButton(onClick = onLanguage) {
+                        Text(if (english) "FA" else "EN", color = Color(0xFF087F8C), fontWeight = FontWeight.Bold)
+                    }
+                    ProfileAvatar(profilePhoto, 38.dp) { selectedTab = 4 }
+                    Spacer(Modifier.size(12.dp))
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.White,
+                    titleContentColor = Color(0xFF17324D)
+                )
+            )
+        },
         bottomBar = {
-            NavigationBar(containerColor = Color.White, tonalElevation = 8.dp) {
-                NavigationBarItem(selectedTab == 0, { selectedTab = 0 }, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text(if (english) "Chats" else "گفتگوها") })
-                NavigationBarItem(selectedTab == 1, { selectedTab = 1 }, icon = { Icon(Icons.Default.People, null) }, label = { Text(if (english) "Friends" else "دوستان") })
-                NavigationBarItem(selectedTab == 2, { selectedTab = 2 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text(if (english) "Rooms" else "اتاق‌ها") })
-                NavigationBarItem(selectedTab == 3, { selectedTab = 3 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text(if (english) "Groups" else "گروه‌ها") })
-                NavigationBarItem(false, { selectedTab = 4 }, icon = { Icon(Icons.Default.People, null) }, label = { Text(if (english) "Profile" else "پروفایل") })
+            NavigationBar(containerColor = Color.White, tonalElevation = 5.dp) {
+                NavigationBarItem(
+                    selected = selectedTab == 0, onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Default.ChatBubble, contentDescription = null) },
+                    label = { Text(if (english) "Chats" else "گفتگوها") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1, onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Default.People, contentDescription = null) },
+                    label = { Text(if (english) "Friends" else "دوستان") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2, onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.Groups, contentDescription = null) },
+                    label = { Text(if (english) "Rooms" else "اتاق‌ها") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 3, onClick = { selectedTab = 3 },
+                    icon = { Icon(Icons.Default.GroupWork, contentDescription = null) },
+                    label = { Text(if (english) "Groups" else "گروه‌ها") }
+                )
+            }
+        },
+        floatingActionButton = {
+            if (selectedTab == 0) {
+                FloatingActionButton(
+                    onClick = { selectedTab = 1 },
+                    containerColor = Color(0xFF087F8C),
+                    contentColor = Color.White
+                ) { Icon(Icons.Default.Add, contentDescription = if (english) "Find a friend" else "افزودن دوست") }
             }
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(Brush.linearGradient(listOf(Color(0xFF073B66), Color(0xFF087F8C), Color(0xFF13A89E))))
-                    .padding(horizontal = 18.dp, vertical = 17.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ProfileAvatar(profilePhoto, 54.dp) { selectedTab = 4 }
-                    Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.Center) {
-                        Text(
-                            if (profileName.isNotBlank()) profileName else "Yahoo bandar",
-                            color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(shape = CircleShape, color = Color(0xFFB7F7D2), modifier = Modifier.size(7.dp)) {}
-                            Text(
-                                if (english) "  Online • Ready to chat" else "  آنلاین • آماده گفتگو",
-                                color = Color(0xFFD8F7F1), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
-                    }
-                    TextButton(onClick = onLanguage) {
-                        Text(if (english) "FA" else "EN", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Text(
-                    if (english) "Your people, your conversations" else "دوستانت، گفتگوهایت، دنیای تو",
-                    color = Color(0xFFD4F5F2), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp, start = 3.dp)
-                )
-            }
-
             when (selectedTab) {
                 0 -> {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Text(
+                            if (english) "Messages" else "پیام‌ها",
+                            color = Color(0xFF17324D), fontSize = 25.sp, fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            if (english) "${chats.size} conversations" else "${chats.size} گفتگوی ثبت‌شده",
+                            color = Color(0xFF8493A4), fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
+                        )
+                        OutlinedTextField(
+                            value = searchText,
+                            onValueChange = { searchText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            placeholder = { Text(if (english) "Search conversations" else "جست‌وجو در گفتگوها") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF087F8C)) }
+                        )
+                    }
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 17.dp, bottom = 8.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(if (english) "Messages" else "پیام‌ها", color = Color(0xFF123A56), fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                            Text(if (english) "Pick up where you left off" else "ادامه گفتگوهای اخیر", color = Color(0xFF718394), fontSize = 12.sp)
-                        }
-                        Surface(shape = RoundedCornerShape(50), color = Color(0xFFE1F4F2)) {
-                            Text("\${chats.size}", color = Color(0xFF087F8C), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp))
-                        }
+                        Text(
+                            if (english) "Recent" else "گفتگوهای اخیر",
+                            color = Color(0xFF344B61), fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                            modifier = Modifier.weight(1f)
+                        )
                         TextButton(onClick = { loadChats() }, enabled = !isLoadingChats) {
-                            Text(if (english) "Refresh" else "تازه‌سازی", color = Color(0xFF087F8C))
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Text(if (english) " Refresh" else " تازه‌سازی")
                         }
                     }
-                    if (isLoadingChats) {
-                        CircularProgressIndicator(color = Color(0xFF087F8C), modifier = Modifier.align(Alignment.CenterHorizontally).padding(18.dp))
+                    if (isLoadingChats && chats.isEmpty()) {
+                        CircularProgressIndicator(
+                            color = Color(0xFF087F8C),
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(24.dp)
+                        )
                     }
-                    if (chatError.isNotBlank()) Text(chatError, color = Color(0xFFB3261E), modifier = Modifier.padding(16.dp))
-                    if (!isLoadingChats && chats.isEmpty() && chatError.isEmpty()) {
+                    if (chatError.isNotBlank()) {
+                        Text(chatError, color = Color(0xFFB3261E), modifier = Modifier.padding(16.dp))
+                    }
+                    if (!isLoadingChats && filteredChats.isEmpty() && chatError.isEmpty()) {
                         EmptyState(
-                            if (english) "No conversations yet" else "هنوز گفتگویی ندارید",
-                            if (english) "Find friends and start your first conversation." else "دوستانت را پیدا کن و اولین گفتگوی خودت را شروع کن."
+                            if (searchText.isNotBlank()) {
+                                if (english) "No matching conversations" else "گفتگویی با این عبارت پیدا نشد"
+                            } else {
+                                if (english) "No conversations yet" else "هنوز گفتگویی ندارید"
+                            },
+                            if (searchText.isNotBlank()) {
+                                if (english) "Try another name or message." else "نام یا عبارت دیگری را جست‌وجو کن."
+                            } else {
+                                if (english) "Tap + to find people and start chatting." else "برای پیدا کردن افراد و شروع گفتگو، دکمه + را بزن."
+                            }
                         )
                     } else {
-                        LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            items(chats, key = { it.conversationId }) { chat ->
-                                Card(
-                                    modifier = Modifier.fillMaxWidth().clickable { selectedChat = chat },
-                                    shape = RoundedCornerShape(20.dp),
-                                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                                ) {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Surface(color = Color(0xFFE4F4F5), shape = CircleShape, modifier = Modifier.size(52.dp)) {
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                            items(filteredChats, key = { it.conversationId }) { chat ->
+                                ListItem(
+                                    modifier = Modifier.clickable { selectedChat = chat },
+                                    headlineContent = {
+                                        Text(chat.title, color = Color(0xFF17324D), fontWeight = FontWeight.Bold, maxLines = 1)
+                                    },
+                                    supportingContent = {
+                                        Text(chat.preview, color = Color(0xFF7C8B9B), maxLines = 1, fontSize = 13.sp)
+                                    },
+                                    leadingContent = {
+                                        Surface(
+                                            color = Color(0xFFDDF2F1), shape = CircleShape,
+                                            modifier = Modifier.size(52.dp)
+                                        ) {
                                             androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                                                Text(chat.title.take(1).uppercase(), color = Color(0xFF087F8C), fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                                                Text(
+                                                    chat.title.take(1).uppercase(),
+                                                    color = Color(0xFF087F8C), fontSize = 21.sp, fontWeight = FontWeight.ExtraBold
+                                                )
                                             }
                                         }
-                                        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.Center) {
-                                            Text(chat.title, color = Color(0xFF173B55), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
-                                            Text(chat.preview, color = Color(0xFF788895), fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
-                                        }
-                                        if (chat.time.isNotBlank()) Text(chat.time, color = Color(0xFF9AA8B2), fontSize = 10.sp)
-                                    }
-                                }
+                                    },
+                                    trailingContent = {
+                                        if (chat.time.isNotBlank()) Text(
+                                            chat.time, color = Color(0xFF98A5B2), fontSize = 10.sp, maxLines = 1
+                                        )
+                                    },
+                                    colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent)
+                                )
+                                HorizontalDivider(color = Color(0xFFE9EEF3), thickness = 0.7.dp)
                             }
                         }
                     }
@@ -699,17 +775,6 @@ private fun HomeScreen(
                 1 -> FriendsScreen(english = english, token = token)
                 2 -> RoomsScreen(english = english, token = token, onOpenRoom = { selectedRoom = it })
                 else -> GroupsScreen(english = english, token = token, onOpenGroup = { selectedGroup = it })
-            }
-
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = {
-                    if (Build.VERSION.SDK_INT >= 33 &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }) {
-                    Icon(Icons.Default.Notifications, contentDescription = null, tint = Color(0xFF087F8C))
-                    Text(if (english) " Notifications" else " اعلان‌ها", color = Color(0xFF087F8C), fontSize = 12.sp)
-                }
             }
         }
     }
