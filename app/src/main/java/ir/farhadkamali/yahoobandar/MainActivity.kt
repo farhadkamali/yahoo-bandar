@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -211,7 +212,14 @@ private fun YahooBandarApp() {
                                 error = ""
                                 try {
                                     val result = ApiClient.login(loginName.trim(), loginPassword)
-                                    val token = result.body.optString("token")
+                                    val data = result.body.optJSONObject("data")
+                                    val session = result.body.optJSONObject("session")
+                                    val token = result.body.optString("token").takeIf { it.isNotBlank() }
+                                        ?: result.body.optString("access_token").takeIf { it.isNotBlank() }
+                                        ?: data?.optString("token")?.takeIf { !it.isNullOrBlank() }
+                                        ?: data?.optString("access_token")?.takeIf { !it.isNullOrBlank() }
+                                        ?: session?.optString("token")?.takeIf { !it.isNullOrBlank() }
+                                        ?: ""
                                     if (result.success && token.isNotBlank()) {
                                         sessionToken = token
                                         loginPassword = ""
@@ -256,6 +264,35 @@ private fun LanguageButton(english: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
+private fun AuthBrandHeader(english: Boolean) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            modifier = Modifier.size(92.dp),
+            shape = CircleShape,
+            color = Color.Transparent,
+            shadowElevation = 10.dp
+        ) {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.background(
+                    Brush.linearGradient(listOf(Color(0xFF8D2BFF), Color(0xFF3D00A8)))
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Y!", color = Color.White, fontSize = 43.sp, fontWeight = FontWeight.Black)
+            }
+        }
+        Text("Yahoo bandar", color = DeepPurple, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(top = 10.dp))
+        Text(if (english) "Chat • Connect • Smile  😊" else "گفتگو کن • وصل شو • لبخند بزن  😊",
+            color = Color(0xFF806A9D), fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(top = 3.dp))
+    }
+}
+
+@Composable
 private fun RegisterScreen(
     english: Boolean, onLanguage: () -> Unit,
     username: String, onUsername: (String) -> Unit,
@@ -265,12 +302,14 @@ private fun RegisterScreen(
     error: String, isLoading: Boolean, onContinue: () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().background(Page).padding(horizontal = 24.dp),
+        modifier = Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFFF0E5FF), Color(0xFFFBF9FF), Color(0xFFEDE4FF)))
+        ).padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         LanguageButton(english, onLanguage)
-        Text("Yahoo bandar", color = DeepPurple, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        AuthBrandHeader(english)
         Text(if (english) "Create your account" else "ساخت حساب کاربری", color = Color.Gray, modifier = Modifier.padding(top = 8.dp, bottom = 22.dp))
         FormField(if (english) "Username" else "نام کاربری", username, onUsername)
         FormField(if (english) "Email" else "ایمیل", email, onEmail, keyboardType = KeyboardType.Email)
@@ -379,7 +418,7 @@ private fun LoginScreen(
         verticalArrangement = Arrangement.Center
     ) {
         LanguageButton(english, onLanguage)
-        Text("Yahoo bandar", color = DeepPurple, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        AuthBrandHeader(english)
         Text(
             if (english) "Sign in to your account" else "ورود به حساب کاربری",
             color = Color.Gray,
