@@ -1,6 +1,7 @@
 package ir.farhadkamali.yahoobandar
 
 import android.Manifest
+import android.content.Intent
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.pm.PackageManager
@@ -597,7 +598,8 @@ private data class ChatMessage(
     val senderId: Long,
     val senderName: String,
     val body: String,
-    val time: String
+    val time: String,
+    val messageType: String = "text"
 )
 
 
@@ -629,6 +631,40 @@ private fun MediaUploadButton(
         Text(if (uploading) "…" else if (english) "Attach" else "پیوست", color = Purple)
     }
 }
+
+@Composable
+private fun MessageBody(english: Boolean, body: String, messageType: String) {
+    val context = LocalContext.current
+    when (messageType.lowercase()) {
+        "image", "voice", "file" -> {
+            val label = when (messageType.lowercase()) {
+                "image" -> if (english) "Open image" else "نمایش تصویر"
+                "voice" -> if (english) "Play audio" else "پخش صدا"
+                else -> if (english) "Open attachment" else "باز کردن فایل پیوست"
+            }
+            TextButton(onClick = {
+                val path = body.trim().removePrefix("/")
+                if (path.startsWith("uploads/chat/") && !path.contains("..")) {
+                    val mime = when (messageType.lowercase()) {
+                        "image" -> "image/*"
+                        "voice" -> "audio/*"
+                        else -> "*/*"
+                    }
+                    val url = "https://farhadkamalii.ir/api/" + path
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(android.net.Uri.parse(url), mime)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }) {
+                Text(label, color = Purple, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        else -> Text(body, color = DeepPurple, fontSize = 15.sp)
+    }
+}
+
 @Composable
 private fun ChatScreen(
     english: Boolean,
@@ -667,7 +703,8 @@ private fun ChatScreen(
                                 senderId = item.optLong("sender_id"),
                                 senderName = item.optString("sender_username", item.optString("username", "")),
                                 body = item.optString("body", ""),
-                                time = item.optString("created_at", "")
+                                time = item.optString("created_at", ""),
+                                messageType = item.optString("message_type", "text")
                             ))
                         }
                     }
@@ -783,7 +820,7 @@ private fun ChatScreen(
                                 if (!mine && message.senderName.isNotBlank()) {
                                     Text(message.senderName, color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
-                                Text(message.body, color = DeepPurple, fontSize = 15.sp)
+                                MessageBody(english, message.body, message.messageType)
                                 if (message.time.isNotBlank()) {
                                     Text(message.time, color = Color.Gray, fontSize = 10.sp, modifier = Modifier.align(Alignment.End))
                                 }
@@ -1137,7 +1174,7 @@ private fun GroupChatScreen(english: Boolean, token: String, group: GroupEntry, 
                     val parsed = mutableListOf<RoomMessage>()
                     if (arr != null) for (i in 0 until arr.length()) {
                         val m = arr.optJSONObject(i) ?: continue
-                        parsed.add(RoomMessage(m.optLong("id"), m.optString("username", m.optString("sender_username", "")), m.optString("body", ""), m.optString("created_at", ""), m.optBoolean("is_mine", false)))
+                        parsed.add(RoomMessage(m.optLong("id"), m.optString("username", m.optString("sender_username", "")), m.optString("body", ""), m.optString("created_at", ""), m.optBoolean("is_mine", false), m.optString("message_type", "text")))
                     }
                     messages = parsed; error = ""
                 } else error = result.message.ifBlank { if (english) "Could not load messages" else "دریافت پیام‌ها ناموفق بود" }
@@ -1215,7 +1252,7 @@ private fun GroupChatScreen(english: Boolean, token: String, group: GroupEntry, 
             items(messages, key = { it.id }) { msg ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (msg.mine) Alignment.End else Alignment.Start) {
                     Text(msg.sender, color = Purple, fontSize = 11.sp)
-                    Surface(color = if (msg.mine) Color(0xFFE9D9FF) else Color.White, shape = RoundedCornerShape(14.dp)) { Text(msg.body, color = DeepPurple, modifier = Modifier.padding(12.dp)) }
+                    Surface(color = if (msg.mine) Color(0xFFE9D9FF) else Color.White, shape = RoundedCornerShape(14.dp)) { MessageBody(english, msg.body, msg.messageType) }
                     if (msg.time.isNotBlank()) Text(msg.time, color = Color.Gray, fontSize = 9.sp)
                 }
             }
@@ -1466,7 +1503,14 @@ private fun RoomsScreen(english: Boolean, token: String, onOpenRoom: (RoomEntry)
 }
 
 
-private data class RoomMessage(val id: Long, val sender: String, val body: String, val time: String, val mine: Boolean)
+private data class RoomMessage(
+    val id: Long,
+    val sender: String,
+    val body: String,
+    val time: String,
+    val mine: Boolean,
+    val messageType: String = "text"
+)
 
 @Composable
 private fun RoomChatScreen(english: Boolean, token: String, room: RoomEntry, onBack: () -> Unit) {
@@ -1490,7 +1534,7 @@ private fun RoomChatScreen(english: Boolean, token: String, room: RoomEntry, onB
                     val parsed = mutableListOf<RoomMessage>()
                     if (arr != null) for (i in 0 until arr.length()) {
                         val m = arr.optJSONObject(i) ?: continue
-                        parsed.add(RoomMessage(m.optLong("id"), m.optString("username", m.optString("sender_username", "")), m.optString("body", ""), m.optString("created_at", ""), m.optBoolean("is_mine", false)))
+                        parsed.add(RoomMessage(m.optLong("id"), m.optString("username", m.optString("sender_username", "")), m.optString("body", ""), m.optString("created_at", ""), m.optBoolean("is_mine", false), m.optString("message_type", "text")))
                     }
                     messages = parsed
                 } else error = msgResult.message.ifBlank { if (english) "Could not load messages" else "دریافت پیام‌ها ناموفق بود" }
@@ -1523,7 +1567,7 @@ private fun RoomChatScreen(english: Boolean, token: String, room: RoomEntry, onB
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (msg.mine) Alignment.End else Alignment.Start) {
                     Text(msg.sender, color = Purple, fontSize = 11.sp)
                     Surface(color = if (msg.mine) Color(0xFFE9D9FF) else Color.White, shape = RoundedCornerShape(14.dp)) {
-                        Text(msg.body, color = DeepPurple, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+                        MessageBody(english, msg.body, msg.messageType)
                     }
                     if (msg.time.isNotBlank()) Text(msg.time, color = Color.Gray, fontSize = 9.sp)
                 }
