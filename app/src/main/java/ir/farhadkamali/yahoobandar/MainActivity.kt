@@ -258,11 +258,17 @@ private fun YahooBandarApp() {
                     onLanguage = { english = !english },
                     token = sessionToken.orEmpty(),
                     onLogout = {
+                        val tokenToRevoke = sessionToken.orEmpty()
                         SessionStore.clear(appContext)
                         sessionToken = null
                         loginPassword = ""
                         screen = "login"
                         error = ""
+                        if (tokenToRevoke.isNotBlank()) {
+                            scope.launch {
+                                try { ApiClient.logout(tokenToRevoke) } catch (_: Exception) { /* Local session is already cleared. */ }
+                            }
+                        }
                     }
                 )
             }
