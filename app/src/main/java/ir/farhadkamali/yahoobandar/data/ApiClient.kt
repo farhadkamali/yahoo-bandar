@@ -61,6 +61,9 @@ object ApiClient {
         return post("login.php", payload)
     }
 
+    suspend fun logout(token: String): ApiResult =
+        post("logout.php", JSONObject(), token)
+
     suspend fun get(path: String, token: String? = null): ApiResult =
         request(path, "GET", null, token)
 
