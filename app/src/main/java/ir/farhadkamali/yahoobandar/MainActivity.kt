@@ -122,7 +122,25 @@ private fun YahooBandarApp() {
     val appContext = LocalContext.current.applicationContext
     val initialSessionToken = remember { SessionStore.read(appContext) }
     CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
-        MaterialTheme(typography = androidx.compose.material3.Typography(defaultFontFamily = YahooFont)) {
+        val baseTypography = androidx.compose.material3.Typography()
+        val yahooTypography = baseTypography.copy(
+            displayLarge = baseTypography.displayLarge.copy(fontFamily = YahooFont),
+            displayMedium = baseTypography.displayMedium.copy(fontFamily = YahooFont),
+            displaySmall = baseTypography.displaySmall.copy(fontFamily = YahooFont),
+            headlineLarge = baseTypography.headlineLarge.copy(fontFamily = YahooFont),
+            headlineMedium = baseTypography.headlineMedium.copy(fontFamily = YahooFont),
+            headlineSmall = baseTypography.headlineSmall.copy(fontFamily = YahooFont),
+            titleLarge = baseTypography.titleLarge.copy(fontFamily = YahooFont),
+            titleMedium = baseTypography.titleMedium.copy(fontFamily = YahooFont),
+            titleSmall = baseTypography.titleSmall.copy(fontFamily = YahooFont),
+            bodyLarge = baseTypography.bodyLarge.copy(fontFamily = YahooFont),
+            bodyMedium = baseTypography.bodyMedium.copy(fontFamily = YahooFont),
+            bodySmall = baseTypography.bodySmall.copy(fontFamily = YahooFont),
+            labelLarge = baseTypography.labelLarge.copy(fontFamily = YahooFont),
+            labelMedium = baseTypography.labelMedium.copy(fontFamily = YahooFont),
+            labelSmall = baseTypography.labelSmall.copy(fontFamily = YahooFont)
+        )
+        MaterialTheme(typography = yahooTypography) {
             var screen by remember { mutableStateOf(if (initialSessionToken != null) "home" else "register") }
             var username by remember { mutableStateOf("") }
             var email by remember { mutableStateOf("") }
