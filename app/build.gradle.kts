@@ -14,6 +14,10 @@ val signingProperties = Properties().apply {
 }
 
 val ciVersionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orElse("1").get().toInt()
+val releaseStorePassword = providers.environmentVariable("RELEASE_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("RELEASE_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("RELEASE_KEY_PASSWORD").orNull
+val useCiReleaseSigning = releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null
 
 android {
     namespace = "ir.farhadkamali.yahoobandar"
@@ -30,7 +34,14 @@ android {
     }
 
     signingConfigs {
-        if (signingPropertiesFile.exists()) {
+        if (useCiReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file("release-keystore.jks")
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        } else if (signingPropertiesFile.exists()) {
             create("release") {
                 storeFile = rootProject.file(signingProperties.getProperty("storeFile"))
                 storePassword = signingProperties.getProperty("storePassword")
@@ -42,7 +53,7 @@ android {
 
     buildTypes {
         getByName("release") {
-            if (signingPropertiesFile.exists()) signingConfig = signingConfigs.getByName("release")
+            if (useCiReleaseSigning || signingPropertiesFile.exists()) signingConfig = signingConfigs.getByName("release")
         }
     }
 
