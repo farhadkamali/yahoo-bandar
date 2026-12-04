@@ -595,7 +595,7 @@ private fun HomeScreen(
                 NavigationBarItem(selectedTab == 1, { selectedTab = 1 }, icon = { Icon(Icons.Default.People, null) }, label = { Text(if (english) "Friends" else "دوستان") })
                 NavigationBarItem(selectedTab == 2, { selectedTab = 2 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text(if (english) "Rooms" else "اتاق‌ها") })
                 NavigationBarItem(selectedTab == 3, { selectedTab = 3 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text(if (english) "Groups" else "گروه‌ها") })
-                NavigationBarItem(false, { selectedTab = 4 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text(if (english) "Profile" else "پروفایل") })
+                NavigationBarItem(false, { selectedTab = 4 }, icon = { Icon(Icons.Default.People, null) }, label = { Text(if (english) "Profile" else "پروفایل") })
             }
         }
     ) { padding ->
